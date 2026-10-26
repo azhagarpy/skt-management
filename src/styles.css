@@ -369,6 +369,26 @@ textarea {
   font-weight: 600;
 }
 
+.card-collapsed .card-header {
+  border-bottom: 0;
+}
+
+.card-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.card-toggle:hover {
+  color: var(--brand-500);
+}
+
 .card-description {
   margin-top: 0.2rem;
   font-size: 0.8125rem;
@@ -1222,6 +1242,14 @@ textarea {
   z-index: 2;
 }
 
+/* Collapsed borders belong to the table, not the cell, so a pinned cell would
+   leave its border line behind and rows would show through it. Separate
+   borders with no spacing look the same and move with the cell. */
+.data-table.report-table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
 /* The whole head is pinned, so its cells need not pin themselves. */
 .report-table thead th {
   position: static;
@@ -1232,6 +1260,24 @@ textarea {
   font-weight: 700;
   white-space: nowrap;
   border-bottom: 2px solid var(--border-strong);
+}
+
+/* The leading ID and name columns stay put while the rest scroll sideways
+   (ReportsPage sets each one's left offset). They need a solid background, or
+   the columns scrolling under them show through. */
+.report-table .report-frozen {
+  position: sticky;
+  z-index: 1;
+  background: var(--surface-raised);
+}
+
+.report-table thead th.report-frozen,
+.report-table tfoot td.report-frozen {
+  background: var(--surface-sunken);
+}
+
+.report-table .report-frozen-last {
+  box-shadow: inset -1px 0 0 var(--border-strong);
 }
 
 .align-right {
@@ -3703,6 +3749,11 @@ button.po-day.is-selected:hover {
 
   .data-table.report-table thead .report-header-row {
     display: none;
+  }
+
+  .report-table .report-frozen {
+    position: static;
+    box-shadow: none;
   }
 
   .filter-bar {

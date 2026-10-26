@@ -98,6 +98,8 @@ export const leaveRequestListQuerySchema = paginationSchema.extend({
   employeeId: z.union([z.literal('me'), z.string().uuid()]).optional(),
   leaveTypeId: z.string().uuid().optional(),
   departmentId: idListParam.optional(),
+  designationId: idListParam.optional(),
+  employeeTypeId: idListParam.optional(),
   from: isoDateSchema.optional(),
   to: isoDateSchema.optional(),
 })

@@ -31,7 +31,8 @@ const MyAttendancePage = lazy(() => import('../../features/attendance/MyAttendan
 const OvertimePage = lazy(() => import('../../features/attendance/OvertimePage'))
 const LeavePage = lazy(() => import('../../features/leave/LeavePage'))
 const MyLeavePage = lazy(() => import('../../features/leave/MyLeavePage'))
-const CalendarPage = lazy(() => import('../../features/calendar/CalendarPage'))
+const HolidaysPage = lazy(() => import('../../features/calendar/HolidaysPage'))
+const WeeklyOffsPage = lazy(() => import('../../features/calendar/WeeklyOffsPage'))
 
 const SalaryPage = lazy(() => import('../../features/salary/SalaryPage'))
 const PayrollListPage = lazy(() => import('../../features/payroll/PayrollListPage'))
@@ -221,13 +222,23 @@ export function AppRouter() {
             }
           />
           <Route
-            path="/calendar"
+            path="/holidays"
             element={
-              <Protected anyOf={['holiday.view', 'weeklyoff.view']}>
-                <CalendarPage />
+              <Protected anyOf={['holiday.view']}>
+                <HolidaysPage />
               </Protected>
             }
           />
+          <Route
+            path="/weekly-offs"
+            element={
+              <Protected anyOf={['weeklyoff.manage', 'weeklyoff.assign.team']}>
+                <WeeklyOffsPage />
+              </Protected>
+            }
+          />
+          {/* Holidays and weekly offs used to share one Calendar page; old links land on holidays. */}
+          <Route path="/calendar" element={<Navigate to="/holidays" replace />} />
 
           <Route
             path="/salary"

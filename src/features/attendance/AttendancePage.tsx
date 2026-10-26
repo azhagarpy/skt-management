@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarCheck, CheckCheck, FileUp, Lock, Save, Wand2 } from 'lucide-react'
+import { CalendarCheck, CheckCheck, FileUp, Lock, MessageSquarePlus, Save, Wand2 } from 'lucide-react'
 import { get, post } from '../../lib/api'
 import { formatDate, todayIso } from '../../lib/format'
 import { useAuth } from '../../app/providers/AuthProvider'
@@ -19,12 +19,14 @@ import {
   Select,
   Spinner,
   StatTile,
+  StatusBadge,
   Tabs,
 } from '../../components/ui'
-import { DepartmentMultiSelector, SupervisorSelector, idsParam, useLeaveTypes, useShifts } from '../../components/forms/selectors'
-import type { AttendanceStatus, DailySheet } from '../../types/api'
+import { DepartmentMultiSelector, SectionMultiSelector, SupervisorSelector, SupplyTypeMultiSelector, idsParam, useLeaveTypes, useShifts } from '../../components/forms/selectors'
+import type { AttendanceStatus, DailySheet, DailySheetEmployee } from '../../types/api'
 import AttendanceImportModal from './AttendanceImportModal'
 import { AttendanceCalendarView } from './AttendanceCalendarView'
+import { ChangeRequestsPanel, RequestChangeModal } from './AttendanceChangeRequests'
 
 /**
  * The daily attendance sheet (plan section 6), and beside it the calendar.
@@ -33,8 +35,12 @@ import { AttendanceCalendarView } from './AttendanceCalendarView'
  * Edits are held locally until saved, so marking a whole department is one
  * request rather than one per employee.
  *
+ * Attendance is marked once: without `attendance.edit` a day already marked
+ * is shown read-only, with "Request change" to ask an administrator.
+ *
  * `?view=calendar` opens the calendar tab; `?employee=<id>` (the link an
- * absence alert carries) opens it on that employee.
+ * absence alert carries) opens it on that employee. `?view=requests` opens the
+ * change requests.
  */
 
 const STATUS_OPTIONS: { value: AttendanceStatus; label: string }[] = [
@@ -61,20 +67,28 @@ export default function AttendancePage() {
 
   const [date, setDate] = useState(todayIso())
   const [departmentIds, setDepartmentIds] = useState<string[]>([])
+  const [sectionIds, setSectionIds] = useState<string[]>([])
+  const [supplyTypeIds, setSupplyTypeIds] = useState<string[]>([])
   const [supervisorId, setSupervisorId] = useState('')
   const [search, setSearch] = useState('')
   const [pending, setPending] = useState<Record<string, PendingEntry>>({})
   const [confirmCalendar, setConfirmCalendar] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
+  const [requesting, setRequesting] = useState<DailySheetEmployee | null>(null)
 
   const [searchParams, setSearchParams] = useSearchParams()
   const linkedEmployeeId = searchParams.get('employee') ?? undefined
-  const view = searchParams.get('view') === 'calendar' || linkedEmployeeId ? 'calendar' : 'sheet'
+  const view =
+    searchParams.get('view') === 'requests'
+      ? 'requests'
+      : searchParams.get('view') === 'calendar' || linkedEmployeeId
+        ? 'calendar'
+        : 'sheet'
   const setView = (next: string): void => {
     const calendarParams: Record<string, string> = linkedEmployeeId
       ? { view: 'calendar', employee: linkedEmployeeId }
       : { view: 'calendar' }
-    setSearchParams(next === 'calendar' ? calendarParams : {}, { replace: true })
+    setSearchParams(next === 'calendar' ? calendarParams : next === 'requests' ? { view: 'requests' } : {}, { replace: true })
   }
 
   /** From a day on the calendar straight to marking it. */
@@ -86,6 +100,8 @@ export default function AttendancePage() {
   const filters = {
     date,
     departmentId: idsParam(departmentIds),
+    designationId: idsParam(sectionIds),
+    employeeTypeId: idsParam(supplyTypeIds),
     supervisorId: supervisorId || undefined,
     search: search || undefined,
   }
@@ -99,7 +115,7 @@ export default function AttendancePage() {
   // silently applying them to a different day.
   useEffect(() => {
     setPending({})
-  }, [date, departmentIds, supervisorId])
+  }, [date, departmentIds, sectionIds, supplyTypeIds, supervisorId])
 
   const canManage = can('attendance.manage.all') || can('attendance.manage.team')
 
@@ -143,6 +159,8 @@ export default function AttendancePage() {
   })
 
   const employees = data?.employees ?? []
+  /** A day already marked, which this user can only ask an administrator to change. */
+  const isFinal = (employee: DailySheetEmployee): boolean => employee.isMarked && !data?.canChangeMarked
 
   /** The status shown for a row: the unsaved edit if there is one, else the saved value. */
   const statusFor = (employeeId: string, saved: AttendanceStatus | null): AttendanceStatus | '' =>
@@ -189,7 +207,7 @@ export default function AttendancePage() {
   const markAllPresent = (): void => {
     const next: Record<string, PendingEntry> = {}
     for (const employee of employees) {
-      if (employee.isLocked) continue
+      if (employee.isLocked || isFinal(employee)) continue
       // Respect the configured calendar: a weekly off stays a weekly off. Keep
       // whatever shift was already on the row rather than clearing it.
       next[employee.employeeId] = { status: employee.suggestedStatus, leaveTypeId: null, shiftId: employee.shiftId }
@@ -249,6 +267,7 @@ export default function AttendancePage() {
         tabs={[
           { key: 'sheet', label: 'Daily sheet' },
           { key: 'calendar', label: 'Calendar' },
+          ...(canManage ? [{ key: 'requests', label: 'Change requests' }] : []),
         ]}
         active={view}
         onChange={setView}
@@ -261,6 +280,12 @@ export default function AttendancePage() {
             initialEmployeeId={linkedEmployeeId}
             onOpenSheet={canManage ? openSheetFor : undefined}
           />
+        </Card>
+      ) : null}
+
+      {view === 'requests' && canManage ? (
+        <Card padded={false}>
+          <ChangeRequestsPanel />
         </Card>
       ) : null}
 
@@ -288,6 +313,12 @@ export default function AttendancePage() {
 
             <Field label="Department" htmlFor="attendance-department">
               <DepartmentMultiSelector id="attendance-department" value={departmentIds} onChange={setDepartmentIds} />
+            </Field>
+            <Field label="Section" htmlFor="attendance-section">
+              <SectionMultiSelector id="attendance-section" value={sectionIds} onChange={setSectionIds} />
+            </Field>
+            <Field label="Supply type" htmlFor="attendance-supply-type">
+              <SupplyTypeMultiSelector id="attendance-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />
             </Field>
 
             <Field label="Supervisor" htmlFor="attendance-supervisor">
@@ -345,6 +376,22 @@ export default function AttendancePage() {
                               <Lock size={13} aria-hidden />
                               <Badge tone="accent">{employee.status ?? 'Locked'}</Badge>
                             </span>
+                          ) : canManage && isFinal(employee) ? (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                              <StatusBadge status={employee.status} />
+                              {employee.pendingChangeRequestId ? (
+                                <Badge tone="warning">Change requested</Badge>
+                              ) : (
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  icon={<MessageSquarePlus size={13} />}
+                                  onClick={() => setRequesting(employee)}
+                                >
+                                  Request change
+                                </Button>
+                              )}
+                            </span>
                           ) : canManage ? (
                             <Select
                               value={current}
@@ -363,7 +410,7 @@ export default function AttendancePage() {
                           )}
                         </td>
                         <td data-label="Leave type">
-                          {isLeave && canManage && !employee.isLocked ? (
+                          {isLeave && canManage && !employee.isLocked && !isFinal(employee) ? (
                             <Select
                               value={pending[employee.employeeId]?.leaveTypeId ?? employee.leaveTypeId ?? ''}
                               aria-label={`Leave type for ${employee.employeeName}`}
@@ -382,7 +429,7 @@ export default function AttendancePage() {
                           )}
                         </td>
                         <td data-label="Shift">
-                          {canManage && !employee.isLocked ? (
+                          {canManage && !employee.isLocked && !isFinal(employee) ? (
                             <Select
                               value={shiftFor(employee.employeeId, employee.shiftId)}
                               aria-label={`Shift for ${employee.employeeName}`}
@@ -419,6 +466,16 @@ export default function AttendancePage() {
       ) : null}
 
       <AttendanceImportModal open={importOpen} onClose={() => setImportOpen(false)} />
+
+      {requesting && requesting.status ? (
+        <RequestChangeModal
+          employee={{ id: requesting.employeeId, name: requesting.employeeName, code: requesting.employeeCode }}
+          date={date}
+          currentStatus={requesting.status}
+          currentLeaveTypeId={requesting.leaveTypeId}
+          onClose={() => setRequesting(null)}
+        />
+      ) : null}
 
       <ConfirmDialog
         open={confirmCalendar}

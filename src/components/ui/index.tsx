@@ -10,7 +10,7 @@ import {
   type TextareaHTMLAttributes,
 } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertCircle, ChevronLeft, ChevronRight, Loader2, Search, X } from 'lucide-react'
+import { AlertCircle, ChevronDown, ChevronLeft, ChevronRight, Loader2, Search, X } from 'lucide-react'
 
 /**
  * The shared UI kit.
@@ -64,6 +64,8 @@ export function Card({
   children,
   className = '',
   padded = true,
+  collapsed = false,
+  onToggle,
 }: {
   title?: ReactNode
   description?: ReactNode
@@ -71,19 +73,34 @@ export function Card({
   children: ReactNode
   className?: string
   padded?: boolean
+  /** With onToggle, the title becomes a button that shows or hides the body. */
+  collapsed?: boolean
+  onToggle?: () => void
 }) {
+  const heading = onToggle ? (
+    <h2 className="card-title">
+      <button type="button" className="card-toggle" aria-expanded={!collapsed} onClick={onToggle}>
+        {collapsed ? <ChevronRight size={16} aria-hidden /> : <ChevronDown size={16} aria-hidden />}
+        {title}
+      </button>
+    </h2>
+  ) : typeof title === 'string' ? (
+    <h2 className="card-title">{title}</h2>
+  ) : (
+    title
+  )
   return (
-    <section className={`card ${className}`.trim()}>
+    <section className={`card${collapsed ? ' card-collapsed' : ''} ${className}`.trim()}>
       {title || actions ? (
         <header className="card-header">
           <div>
-            {typeof title === 'string' ? <h2 className="card-title">{title}</h2> : title}
+            {heading}
             {description ? <p className="card-description">{description}</p> : null}
           </div>
           {actions ? <div className="card-actions">{actions}</div> : null}
         </header>
       ) : null}
-      <div className={padded ? 'card-body' : 'card-body card-body-flush'}>{children}</div>
+      {collapsed ? null : <div className={padded ? 'card-body' : 'card-body card-body-flush'}>{children}</div>}
     </section>
   )
 }

@@ -67,6 +67,7 @@ export const PERMISSIONS = {
   ATTENDANCE_VIEW_SELF: 'attendance.view.self',
   ATTENDANCE_MANAGE_ALL: 'attendance.manage.all',
   ATTENDANCE_MANAGE_TEAM: 'attendance.manage.team',
+  ATTENDANCE_EDIT: 'attendance.edit',
 
   // Overtime
   OVERTIME_VIEW_ALL: 'overtime.view.all',
@@ -222,8 +223,13 @@ export const PERMISSION_DEFINITIONS: PermissionDefinition[] = [
   define(PERMISSIONS.ATTENDANCE_VIEW_ALL, 'attendance', 'View attendance for every employee'),
   define(PERMISSIONS.ATTENDANCE_VIEW_TEAM, 'attendance', 'View attendance for assigned employees'),
   define(PERMISSIONS.ATTENDANCE_VIEW_SELF, 'attendance', 'View own attendance'),
-  define(PERMISSIONS.ATTENDANCE_MANAGE_ALL, 'attendance', 'Mark and edit attendance for every employee'),
-  define(PERMISSIONS.ATTENDANCE_MANAGE_TEAM, 'attendance', 'Mark and edit attendance for assigned employees'),
+  define(PERMISSIONS.ATTENDANCE_MANAGE_ALL, 'attendance', 'Mark attendance for every employee'),
+  define(PERMISSIONS.ATTENDANCE_MANAGE_TEAM, 'attendance', 'Mark attendance for assigned employees'),
+  define(
+    PERMISSIONS.ATTENDANCE_EDIT,
+    'attendance',
+    'Change attendance already marked and decide change requests (without it, a day is marked once)',
+  ),
 
   define(PERMISSIONS.OVERTIME_VIEW_ALL, 'overtime', 'View overtime for every employee'),
   define(PERMISSIONS.OVERTIME_VIEW_TEAM, 'overtime', 'View overtime for assigned employees'),

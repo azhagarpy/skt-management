@@ -42,6 +42,10 @@ export type FilterKey =
   | 'fromMonth'
   | 'toMonth'
   | 'departmentId'
+  /** Sections (designations). */
+  | 'designationId'
+  /** Supply types (employee types). */
+  | 'employeeTypeId'
   | 'supervisorId'
   | 'employeeId'
   | 'locationId'
@@ -311,7 +315,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'EMPLOYEE',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['departmentId', 'supervisorId', 'locationId', 'employmentStatus'],
+    filters: ['departmentId', 'designationId', 'employeeTypeId', 'supervisorId', 'locationId', 'employmentStatus'],
     columns: [
       ...EMPLOYEE_COLUMNS,
       { key: 'employee_type_name', label: 'Supply Type', format: 'text' },
@@ -355,7 +359,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'EMPLOYEE',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['departmentId', 'supervisorId', 'employmentStatus'],
+    filters: ['departmentId', 'designationId', 'employeeTypeId', 'supervisorId', 'employmentStatus'],
     columns: [
       ...EMPLOYEE_COLUMNS,
       { key: 'pan_status', label: 'PAN', format: 'text' },
@@ -400,7 +404,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'ATTENDANCE',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['from', 'to', 'departmentId', 'supervisorId', 'employeeId', 'attendanceStatus'],
+    filters: ['from', 'to', 'departmentId', 'designationId', 'employeeTypeId', 'supervisorId', 'employeeId', 'attendanceStatus'],
     requiredFilters: ['from', 'to'],
     columns: [
       { key: 'attendance_date', label: 'Date', format: 'date' },
@@ -435,7 +439,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'ATTENDANCE',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'from', 'to', 'departmentId', 'supervisorId', 'employeeId'],
+    filters: ['year', 'month', 'from', 'to', 'departmentId', 'designationId', 'employeeTypeId', 'supervisorId', 'employeeId'],
     requiredOneOf: [
       ['year', 'month'],
       ['from', 'to'],
@@ -471,7 +475,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'ATTENDANCE',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'fromMonth', 'toMonth', 'from', 'to', 'departmentId', 'employeeId'],
+    filters: ['year', 'month', 'fromMonth', 'toMonth', 'from', 'to', 'departmentId', 'designationId', 'employeeTypeId', 'employeeId'],
     requiredOneOf: [
       ['year', 'month'],
       ['fromMonth', 'toMonth'],
@@ -539,7 +543,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'PAYROLL',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'fromMonth', 'toMonth', 'from', 'to', 'departmentId', 'employeeId'],
+    filters: ['year', 'month', 'fromMonth', 'toMonth', 'from', 'to', 'departmentId', 'designationId', 'employeeTypeId', 'employeeId'],
     requiredOneOf: [
       ['year', 'month'],
       ['fromMonth', 'toMonth'],
@@ -589,7 +593,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'LEAVE',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['from', 'to', 'departmentId', 'supervisorId', 'employeeId', 'leaveStatus'],
+    filters: ['from', 'to', 'departmentId', 'designationId', 'employeeTypeId', 'supervisorId', 'employeeId', 'leaveStatus'],
     columns: [
       ...EMPLOYEE_COLUMNS,
       { key: 'leave_type_name', label: 'Leave Type', format: 'text' },
@@ -629,7 +633,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'LEAVE',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'departmentId', 'supervisorId', 'employeeId'],
+    filters: ['year', 'departmentId', 'designationId', 'employeeTypeId', 'supervisorId', 'employeeId'],
     requiredFilters: ['year'],
     columns: [
       ...EMPLOYEE_COLUMNS,
@@ -669,7 +673,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'PAYROLL',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'supervisorId', 'payrollRunId', 'paymentStatus'],
+    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'supervisorId', 'payrollRunId', 'paymentStatus'],
     requiredOneOf: [
       ['year', 'month'],
       ['fromMonth', 'toMonth'],
@@ -722,7 +726,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'PAYMENT',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'paymentStatus', 'payrollRunId'],
+    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'paymentStatus', 'payrollRunId'],
     requiredOneOf: [
       ['year', 'month'],
       ['fromMonth', 'toMonth'],
@@ -761,7 +765,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'PAYMENT',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['from', 'to', 'departmentId', 'employeeId'],
+    filters: ['from', 'to', 'departmentId', 'designationId', 'employeeTypeId', 'employeeId'],
     requiredFilters: ['from', 'to'],
     columns: [
       { key: 'payment_date', label: 'Date', format: 'date' },
@@ -798,7 +802,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     // It carries full account numbers.
     requires: PERMISSIONS.SENSITIVE_DATA_VIEW,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'paymentStatus', 'payrollRunId'],
+    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'paymentStatus', 'payrollRunId'],
     requiredOneOf: [
       ['year', 'month'],
       ['fromMonth', 'toMonth'],
@@ -835,7 +839,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'PAYROLL',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'employeeId'],
+    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'employeeId'],
     requiredOneOf: [['year'], ['fromMonth', 'toMonth']],
     columns: [
       ...EMPLOYEE_COLUMNS,
@@ -876,7 +880,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'STATUTORY',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'employeeId'],
+    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'employeeId'],
     requiredOneOf: [['year'], ['fromMonth', 'toMonth']],
     columns: [
       ...EMPLOYEE_COLUMNS,
@@ -911,7 +915,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'PAYROLL',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'employeeId'],
+    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'employeeId'],
     requiredOneOf: [['year'], ['fromMonth', 'toMonth']],
     columns: [
       ...EMPLOYEE_COLUMNS,
@@ -946,7 +950,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'PAYROLL',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'employeeId'],
+    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'employeeId'],
     requiredOneOf: [['year'], ['fromMonth', 'toMonth']],
     columns: [
       ...EMPLOYEE_COLUMNS,
@@ -981,7 +985,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'STATUTORY',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'departmentId', 'employeeId'],
+    filters: ['year', 'departmentId', 'designationId', 'employeeTypeId', 'employeeId'],
     requiredFilters: ['year'],
     columns: [
       ...EMPLOYEE_COLUMNS,
@@ -1018,7 +1022,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'STATUTORY',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'departmentId', 'employeeId'],
+    filters: ['year', 'departmentId', 'designationId', 'employeeTypeId', 'employeeId'],
     requiredFilters: ['year'],
     columns: [
       ...EMPLOYEE_COLUMNS,
@@ -1061,7 +1065,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'STATUTORY',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'payrollRunId'],
+    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'payrollRunId'],
     requiredOneOf: [
       ['year', 'month'],
       ['fromMonth', 'toMonth'],
@@ -1124,7 +1128,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'STATUTORY',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'payrollRunId'],
+    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'payrollRunId'],
     requiredOneOf: [
       ['year', 'month'],
       ['fromMonth', 'toMonth'],
@@ -1208,7 +1212,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'PAYROLL',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['fromMonth', 'toMonth', 'departmentId', 'supervisorId', 'employeeId'],
+    filters: ['fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'supervisorId', 'employeeId'],
     requiredFilters: ['fromMonth', 'toMonth'],
     columns: [
       ...EMPLOYEE_COLUMNS,
@@ -1244,7 +1248,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'PAYROLL',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['fromMonth', 'toMonth', 'departmentId', 'supervisorId', 'employeeId'],
+    filters: ['fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'supervisorId', 'employeeId'],
     requiredFilters: ['fromMonth', 'toMonth'],
     // One row per employee and month here; report-yearly-salary.ts works out
     // each month's holiday figures as the Salary Register does, then turns
@@ -1285,7 +1289,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'PAYROLL',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['fromMonth', 'toMonth', 'departmentId', 'supervisorId'],
+    filters: ['fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'supervisorId'],
     requiredFilters: ['fromMonth', 'toMonth'],
     columns: [
       { key: 'report_month', label: 'Month', format: 'text' },
@@ -1315,7 +1319,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'ATTENDANCE',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['fromMonth', 'toMonth', 'from', 'to', 'departmentId', 'supervisorId', 'employeeId'],
+    filters: ['fromMonth', 'toMonth', 'from', 'to', 'departmentId', 'designationId', 'employeeTypeId', 'supervisorId', 'employeeId'],
     requiredOneOf: [
       ['fromMonth', 'toMonth'],
       ['from', 'to'],

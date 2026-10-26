@@ -5,7 +5,7 @@ import { getWithMeta } from '../../lib/api'
 import { formatDate } from '../../lib/format'
 import { Avatar, Badge, Card, Field, PageHeader, Pagination, ProgressBar, SearchInput, StatTile, StatusBadge } from '../../components/ui'
 import { DataTable, type Column } from '../../components/tables/DataTable'
-import { DepartmentMultiSelector, idsParam } from '../../components/forms/selectors'
+import { DepartmentMultiSelector, SectionMultiSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
 import type { EmployeeSummary } from '../../types/api'
 
 /**
@@ -20,12 +20,16 @@ export default function SupervisorListPage() {
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [departmentIds, setDepartmentIds] = useState<string[]>([])
+  const [sectionIds, setSectionIds] = useState<string[]>([])
+  const [supplyTypeIds, setSupplyTypeIds] = useState<string[]>([])
 
   const filters = {
     page,
     pageSize: 25,
     search: search || undefined,
     departmentId: idsParam(departmentIds),
+    designationId: idsParam(sectionIds),
+    employeeTypeId: idsParam(supplyTypeIds),
     isSupervisor: true,
   }
 
@@ -141,6 +145,12 @@ export default function SupervisorListPage() {
           <SearchInput value={search} onChange={setSearch} placeholder="Name or employee ID" />
           <Field label="Department" htmlFor="supervisor-department">
             <DepartmentMultiSelector id="supervisor-department" value={departmentIds} onChange={setDepartmentIds} />
+          </Field>
+          <Field label="Section" htmlFor="supervisor-section">
+            <SectionMultiSelector id="supervisor-section" value={sectionIds} onChange={setSectionIds} />
+          </Field>
+          <Field label="Supply type" htmlFor="supervisor-supply-type">
+            <SupplyTypeMultiSelector id="supervisor-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />
           </Field>
         </div>
 

@@ -97,6 +97,20 @@ reportRouter.get(
       )
       summaryFilters.departmentId = departments.map((department) => department.name).join(', ')
     }
+    // Sections and supply types likewise, by name.
+    for (const [key, table] of [
+      ['designationId', 'designations'],
+      ['employeeTypeId', 'employee_types'],
+    ] as const) {
+      const ids = query[key]
+      if (!ids?.length) continue
+      const named = await queryRows<{ name: string }>(
+        pool,
+        `SELECT name FROM ${table} WHERE id = ANY($1::uuid[]) AND organization_id = $2 ORDER BY name`,
+        [ids, auth.organizationId],
+      )
+      summaryFilters[key] = named.map((entry) => entry.name).join(', ')
+    }
 
     const payload: ExportPayload = {
       definition,

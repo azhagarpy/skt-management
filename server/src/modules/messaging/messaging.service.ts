@@ -189,6 +189,28 @@ export const SCENARIO_CATALOGUE: {
     variables: ['recipientName', 'title', 'body'],
   },
   {
+    eventKey: 'ATTENDANCE_CHANGE_REQUESTED',
+    template: {
+      name: 'skt_attendance_change_requested',
+      body:
+        'Hello {{1}}, an attendance change is waiting for you. {{2}} - {{3}} Please open the SKT app to approve or reject it.',
+    },
+    name: 'Attendance change requested',
+    description: 'Sent to administrators when a supervisor or manager asks to change a day that is already marked.',
+    variables: ['recipientName', 'title', 'body'],
+  },
+  {
+    eventKey: 'ATTENDANCE_CHANGE_REVIEWED',
+    template: {
+      name: 'skt_attendance_change_reviewed',
+      body:
+        'Hello {{1}}, your attendance change request has been decided. {{2}} - {{3}} Open the SKT app for the details.',
+    },
+    name: 'Attendance change decided',
+    description: 'Sent to the person who asked when an administrator approves or rejects an attendance change.',
+    variables: ['recipientName', 'title', 'body'],
+  },
+  {
     eventKey: 'GENERAL',
     template: {
       name: 'skt_general_notice',

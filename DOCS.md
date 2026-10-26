@@ -54,7 +54,8 @@ Each step depends on the ones above it.
 4. **Salary → Components**, then **→ Structures** — components first; a structure is assembled from them.
 5. **Leave → Leave types** — `isPaid`, `excludeWeeklyOff`, `excludeHolidays` and
    `sandwichHolidays` are read by the payroll engine.
-6. **Calendar** — holidays and weekly offs. This defines what a working day is.
+6. **Holidays** and **Weekly offs** — two modules of their own. Together they define what a
+   working day is.
 7. **Salary → PF, ESI & policy** — statutory rates and how paid days are counted. PF and
    ESI rates, the PF wage ceiling, the EPS share and the ESI wage limit are kept per
    structure as dated periods: each applies from its date until the next one starts (the
@@ -82,11 +83,24 @@ Each step depends on the ones above it.
 
 - **Attendance** — marked daily or in bulk. Each day is one of `PRESENT`, `ABSENT`,
   `ON_LEAVE`, `HALF_DAY_LEAVE`, `HOLIDAY`, `WEEKLY_OFF`.
+  **Marked once.** A day someone has marked (by hand, in bulk, from the Face ID sheet or by an
+  approved leave) can be changed only by a user holding `attendance.edit` — a Super Admin, or
+  anyone it is granted to from Users. A holiday or weekly off that *Apply calendar* filled in is
+  not a marking and can still be marked. A supervisor or manager who needs a marked day changed
+  clicks *Request change* (daily sheet) or the day (calendar), picks the status and gives a
+  reason; Super Admins are notified, and the request waits under Attendance → *Change requests*.
+  Approving writes the change (the reason goes into the day's history); rejecting can carry a
+  note; the requester is notified either way and can withdraw a request while it waits. One open
+  request per employee per day. In bulk saves and the Face ID import, days already marked are
+  skipped for anyone without `attendance.edit`.
+  Endpoints: `GET|POST /attendance/change-requests`, `POST /attendance/change-requests/:id/approve`
+  (`/reject`, `/cancel`).
   **Face ID import** (Attendance → *Import sheet*): upload the entrance system's `.xlsx` — a
   *Muster Report* (P/A/HF/WO per day) or a *Daily Present Report* (punch rows = present). Rows
   match on Person Id = employee code; pick every day, one day or a range. Admins update
   everyone in the sheet, supervisors only their direct reports (not themselves). Days that
-  already have different attendance need an explicit *override* or *keep existing* choice.
+  already have different attendance need an explicit *override* or *keep existing* choice
+  (administrators only; see *Marked once*).
   Approved-leave and payroll-locked days are never changed. `HF` becomes an unpaid half day.
   Endpoints: `POST /attendance/import/preview` (dry run) and `POST /attendance/import`.
   **Calendar** (Attendance → *Calendar* tab): a calendar **month** or a **week**, filtered by
@@ -96,7 +110,7 @@ Each step depends on the ones above it.
   half day, on leave, on holiday or weekly off, and not marked; clicking a day lists the
   employees (ID and name) under each status. For one employee each day is a coloured circle,
   and anyone who can mark attendance (Super Admin, manager, supervisor) can click a day to
-  change it — with a leave type for leave or half day, and an optional note kept in the day's
+  mark it — or, for a day already marked, to change it (Super Admin) or ask for the change — with a leave type for leave or half day, and an optional note kept in the day's
   history. Days in a locked payroll run cannot be changed; a day set by an approved leave
   request can, but the request itself is left as it is. A day without a record shows what the
   company calendar says it is (holiday or weekly off), as *My attendance* does; "not marked"
@@ -194,6 +208,18 @@ every day of the month resolved against the calendar, whether each leave day was
 paid, the overtime recorded, the tax and Labour Welfare Fund set to be deducted, Other
 Deductions and Other Credits, and the PF and ESI rules on the salary structure. Bonuses
 and PL Wages are not part of it.
+
+**Filters** — wherever a list or report can be filtered by department (employees,
+supervisors, documents, attendance, weekly offs, leave, payroll run items, payments,
+bonuses, the bonus statement, P.Tax, salary assignment and every report that has a
+department filter), it can also be filtered by **Section** and **Supply type**, each
+taking any number of values; none picked means all. The query parameters are
+`designationId` and `employeeTypeId`, comma separated like `departmentId`.
+
+**Report PDFs** are A4 landscape in 10pt type, never below 9pt. A report too wide for
+one page at that size is printed in column parts, one after the other ("columns part 1
+of 2"), each repeating the employee ID and name; choosing fewer columns keeps it to one.
+The list of available reports on the Reports page is collapsed until opened.
 
 **Salary reports** — the Salary Register, Payment Status and Department Salary reports
 split each net salary into gross earnings, PF, ESI, P.Tax, LWF, other deductions, total
@@ -350,10 +376,10 @@ separate script:
 
 | Role | Steps | Covers |
 | ---- | ----- | ------ |
-| Super Admin | 23 | Every module, config through payroll and audit. No "My" section — they have no employee record |
-| Manager | 20 | As a supervisor, plus their supervisors |
-| Supervisor | 19 | Team employees, documents, attendance, leave, reports, plus their own records |
-| Employee | 14 | Dashboard, calendar, and their own profile, attendance, leave, salary, payslips, documents |
+| Super Admin | 24 | Every module, config through payroll and audit. No "My" section — they have no employee record |
+| Manager | 21 | As a supervisor, plus their supervisors |
+| Supervisor | 20 | Team employees, documents, attendance, leave, reports, plus their own records |
+| Employee | 14 | Dashboard, holidays, and their own profile, attendance, leave, salary, payslips, documents |
 
 Seen-state is per user in `localStorage` (`sktransport.tour.v1.<userId>`). Clear that key
 to see the first-run tour again.
@@ -377,4 +403,4 @@ employee record, so neither sees the "My" section.
 Re-running the seed **clears the workspace**: it deletes every employee, user
 other than these two, and all configuration and payroll for the organization.
 It refuses to run when `NODE_ENV=production`. Set the workspace up from
-Organization, then Salary, Calendar and Employees — see **Setup order** above.
+Organization, then Salary, Holidays, Weekly offs and Employees — see **Setup order** above.

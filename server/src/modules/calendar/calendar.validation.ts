@@ -142,6 +142,8 @@ export const weeklyOffCalendarQuerySchema = z.object({
   /** Defaults to one week; the full-screen month calendar asks for a whole visible grid at once. */
   days: z.coerce.number().int().min(1).max(42).default(7),
   departmentId: idListParam.optional(),
+  designationId: idListParam.optional(),
+  employeeTypeId: idListParam.optional(),
   supervisorId: z.string().uuid().optional(),
   search: z.string().trim().max(120).optional(),
 })

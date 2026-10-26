@@ -33,6 +33,8 @@ export const statementQuerySchema = z
     percentage: z.coerce.number().gt(0, 'Enter a percentage greater than zero').max(100).default(8.33),
     minManDays: z.coerce.number().min(0).max(366).default(30),
     departmentId: idListParam.optional(),
+    designationId: idListParam.optional(),
+    employeeTypeId: idListParam.optional(),
   })
   .superRefine((value, ctx) => {
     const from = monthIndex(value.fromYear, value.fromMonth)
@@ -127,6 +129,14 @@ export async function buildStatement(
   if (query.departmentId?.length) {
     params.push(query.departmentId)
     conditions.push(`e.department_id = ANY($${params.length}::uuid[])`)
+  }
+  if (query.designationId?.length) {
+    params.push(query.designationId)
+    conditions.push(`e.designation_id = ANY($${params.length}::uuid[])`)
+  }
+  if (query.employeeTypeId?.length) {
+    params.push(query.employeeTypeId)
+    conditions.push(`e.employee_type_id = ANY($${params.length}::uuid[])`)
   }
   if (scope.employeeIds) {
     params.push(scope.employeeIds)

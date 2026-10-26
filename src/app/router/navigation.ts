@@ -2,6 +2,8 @@ import {
   BadgeIndianRupee,
   BriefcaseBusiness,
   CalendarDays,
+  CalendarHeart,
+  CalendarOff,
   ClipboardCheck,
   FileBarChart,
   FileText,
@@ -103,7 +105,8 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: CalendarDays,
         anyOf: ['leave.view.all', 'leave.view.team', 'leave.approve.all', 'leave.approve.team'],
       },
-      { label: 'Calendar', to: '/calendar', icon: CalendarDays, anyOf: ['holiday.view', 'weeklyoff.view'] },
+      { label: 'Holidays', to: '/holidays', icon: CalendarHeart, anyOf: ['holiday.view'] },
+      { label: 'Weekly offs', to: '/weekly-offs', icon: CalendarOff, anyOf: ['weeklyoff.manage', 'weeklyoff.assign.team'] },
     ],
   },
   {

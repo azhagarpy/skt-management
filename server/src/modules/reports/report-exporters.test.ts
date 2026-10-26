@@ -1,5 +1,7 @@
+import PDFDocument from 'pdfkit'
 import { describe, expect, it } from 'vitest'
-import { toPfEcr } from './report-exporters.js'
+import { layoutPdfColumns, toPfEcr } from './report-exporters.js'
+import type { ReportColumn } from './report-definitions.js'
 
 describe('toPfEcr', () => {
   const member = {
@@ -81,5 +83,39 @@ describe('toPfEcr', () => {
     const { buffer, included } = toPfEcr([])
     expect(buffer.length).toBe(0)
     expect(included).toBe(0)
+  })
+})
+
+describe('layoutPdfColumns', () => {
+  const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 24 })
+  const pageWidth = doc.page.width - 48
+  const identity: ReportColumn[] = [
+    { key: 'employee_code', label: 'Employee ID', format: 'text' },
+    { key: 'employee_name', label: 'Name', format: 'text' },
+  ]
+  const amounts = (count: number): ReportColumn[] =>
+    Array.from({ length: count }, (_value, index) => ({ key: `amount_${index}`, label: `Amount ${index + 1}`, format: 'currency' as const }))
+  const rowFor = (columns: ReportColumn[]): string[] =>
+    columns.map((column) => (column.format === 'currency' ? '123456.00' : column.key === 'employee_code' ? 'SENT0583' : 'SENTHIL KUMAR S'))
+
+  it('keeps a narrow report on one part at the largest type size', () => {
+    const columns = [...identity, ...amounts(4)]
+    const { parts, fontSize } = layoutPdfColumns(doc, columns, [rowFor(columns)], pageWidth)
+    expect(fontSize).toBe(10)
+    expect(parts).toHaveLength(1)
+    expect(parts[0]?.columns).toEqual([0, 1, 2, 3, 4, 5])
+  })
+
+  it('splits a wide report into parts that repeat the code and name, without shrinking the type below 9pt', () => {
+    const columns = [...identity, ...amounts(30)]
+    const { parts, fontSize } = layoutPdfColumns(doc, columns, [rowFor(columns)], pageWidth)
+    expect(fontSize).toBe(9)
+    expect(parts.length).toBeGreaterThan(1)
+    for (const part of parts) {
+      expect(part.columns.slice(0, 2)).toEqual([0, 1])
+      expect(part.widths.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(pageWidth + 0.01)
+    }
+    // Every amount column is printed exactly once.
+    expect(parts.flatMap((part) => part.columns.slice(2)).sort((a, b) => a - b)).toEqual(columns.slice(2).map((_column, index) => index + 2))
   })
 })

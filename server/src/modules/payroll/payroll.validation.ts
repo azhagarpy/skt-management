@@ -57,6 +57,8 @@ export const runListQuerySchema = paginationSchema.extend({
 export const itemListQuerySchema = paginationSchema.extend({
   search: z.string().trim().max(120).optional(),
   departmentId: idListParam.optional(),
+  designationId: idListParam.optional(),
+  employeeTypeId: idListParam.optional(),
   paymentStatus: z.enum(['PENDING', 'PARTIALLY_PAID', 'PAID']).optional(),
 })
 

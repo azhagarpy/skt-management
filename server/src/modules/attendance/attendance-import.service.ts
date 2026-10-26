@@ -8,6 +8,7 @@ import { buildCalendarContext } from '../calendar/calendar.service.js'
 import { isTeamMember, resolveScope, type EmployeeScope } from '../employees/employee-access.js'
 import type { AuthContext } from '../../types/express.js'
 import * as repository from './attendance.repository.js'
+import { canChangeMarked, isMarked } from './attendance.service.js'
 import { parseAttendanceSheet, type ImportStatus, type ParsedSheet } from './attendance-import.parser.js'
 import type { AttendanceImportBody, ConflictMode } from './attendance-import.validation.js'
 
@@ -20,6 +21,11 @@ import type { AttendanceImportBody, ConflictMode } from './attendance-import.val
  * and skipped, never written and never an error, so one shared sheet works for
  * every supervisor.
  *
+ * Attendance is marked once: for anyone without `attendance.edit`, a day that
+ * is already marked is left as it is (`alreadyMarked`) rather than offered as
+ * a conflict to override. A holiday or weekly off the calendar filled in is
+ * not a marking, and the sheet may still change it.
+ *
  * Preview and commit both run `buildPlan`. Commit re-runs it inside the
  * transaction, so what is written is decided against the database as it is at
  * that moment, not as it was when the preview was shown.
@@ -27,7 +33,7 @@ import type { AttendanceImportBody, ConflictMode } from './attendance-import.val
 
 const LIST_LIMIT = 100
 
-type SkipReason = 'notEmployed' | 'locked' | 'protectedLeave'
+type SkipReason = 'notEmployed' | 'locked' | 'protectedLeave' | 'alreadyMarked'
 
 interface PlannedWrite {
   employeeId: string
@@ -93,6 +99,7 @@ export async function buildPlan(
   db: Queryable,
 ): Promise<Plan> {
   const scope = manageScope(auth)
+  const canChange = canChangeMarked(auth)
   const { from, to } = selectRange(sheet, body)
 
   const entries = sheet.entries.filter((entry) => entry.date >= from && entry.date <= to)
@@ -120,7 +127,7 @@ export async function buildPlan(
     creates: [],
     conflicts: [],
     unchanged: 0,
-    skipped: { notEmployed: 0, locked: 0, protectedLeave: 0 },
+    skipped: { notEmployed: 0, locked: 0, protectedLeave: 0, alreadyMarked: 0 },
     unrecognisedCodes: sheet.unrecognised.filter((item) => item.date >= from && item.date <= to).length,
     absentAsDayOff: 0,
     unknownEmployees: [],
@@ -219,6 +226,10 @@ export async function buildPlan(
       plan.skipped.protectedLeave += 1
       continue
     }
+    if (isMarked(current) && !canChange) {
+      plan.skipped.alreadyMarked += 1
+      continue
+    }
     plan.conflicts.push({ ...write, previousStatus: current.status })
     tally(entry.date).conflict += 1
   }
@@ -234,6 +245,7 @@ function summarise(plan: Plan) {
     notEmployed: plan.skipped.notEmployed,
     locked: plan.skipped.locked,
     protectedLeave: plan.skipped.protectedLeave,
+    alreadyMarked: plan.skipped.alreadyMarked,
     unrecognisedCodes: plan.unrecognisedCodes,
     absentAsDayOff: plan.absentAsDayOff,
   }
@@ -329,6 +341,7 @@ export async function commitImport(
         notEmployed: plan.skipped.notEmployed,
         locked: plan.skipped.locked,
         protectedLeave: plan.skipped.protectedLeave,
+        alreadyMarked: plan.skipped.alreadyMarked,
         unrecognisedCodes: plan.unrecognisedCodes,
         unknownEmployees: plan.unknownEmployees.length,
         outOfScope: plan.outOfScope.length,

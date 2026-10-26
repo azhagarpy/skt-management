@@ -319,6 +319,9 @@ export interface DailySheetEmployee {
   shiftName: string | null
   remarks: string | null
   isLocked: boolean
+  /** Someone marked the day (not just the calendar filling in a holiday or weekly off). */
+  isMarked: boolean
+  pendingChangeRequestId: string | null
   dayKind: 'WORKING' | 'WEEKLY_OFF' | 'HOLIDAY'
   holidayName: string | null
   suggestedStatus: AttendanceStatus
@@ -327,6 +330,8 @@ export interface DailySheetEmployee {
 export interface DailySheet {
   date: string
   canManage: boolean
+  /** Without this a day already marked cannot be changed, only asked to change. */
+  canChangeMarked: boolean
   summary: {
     total: number
     marked: number
@@ -362,6 +367,8 @@ export interface AttendanceImportPreview {
     notEmployed: number
     locked: number
     protectedLeave: number
+    /** Days already marked that only an administrator may change. */
+    alreadyMarked: number
     unrecognisedCodes: number
     /** Absent marks on a paid holiday or weekly off, recorded as that day off. */
     absentAsDayOff: number
@@ -388,6 +395,7 @@ export interface AttendanceImportResult {
     notEmployed: number
     locked: number
     protectedLeave: number
+    alreadyMarked: number
     unrecognisedCodes: number
     unknownEmployees: number
     outOfScope: number
@@ -456,7 +464,10 @@ export interface AttendanceCalendarDay {
     source: string
     fromLeaveRequest: boolean
     isLocked: boolean
+    isMarked: boolean
   } | null
+  /** Single-employee view only: a change to this day waiting for an administrator. */
+  pendingChange?: { id: string; requestedStatus: AttendanceStatus; reason: string } | null
 }
 
 export interface AttendanceCalendar {
@@ -464,6 +475,8 @@ export interface AttendanceCalendar {
   to: string
   /** The viewer may mark attendance (the server still checks scope on save). */
   canEdit: boolean
+  /** The viewer may also change a day already marked; otherwise they ask for the change. */
+  canChangeMarked: boolean
   employees: {
     id: string
     employeeCode: string
@@ -473,6 +486,33 @@ export interface AttendanceCalendar {
     supervisorName: string | null
   }[]
   days: AttendanceCalendarDay[]
+}
+
+export type AttendanceChangeRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'
+
+export interface AttendanceChangeRequest {
+  id: string
+  employeeId: string
+  employeeCode: string
+  employeeName: string
+  departmentName: string | null
+  attendanceDate: string
+  /** The day when the request was raised. */
+  currentStatus: AttendanceStatus | null
+  /** The day now. */
+  liveStatus: AttendanceStatus | null
+  requestedStatus: AttendanceStatus
+  requestedLeaveTypeId: string | null
+  requestedLeaveTypeName: string | null
+  reason: string
+  status: AttendanceChangeRequestStatus
+  requestedByName: string | null
+  reviewedByName: string | null
+  reviewedAt: string | null
+  reviewNote: string | null
+  createdAt: string
+  canReview: boolean
+  canCancel: boolean
 }
 
 export interface LeaveType {
@@ -685,7 +725,9 @@ export interface EmployeeSalaryAssignment {
   employmentStatus: string
   departmentId: string | null
   departmentName: string | null
+  designationId: string | null
   designationName: string | null
+  employeeTypeId: string | null
   assignment: {
     id: string
     salaryStructureId: string

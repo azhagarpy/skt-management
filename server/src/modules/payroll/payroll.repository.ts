@@ -489,6 +489,8 @@ export async function insertItemComponents(
 export interface ItemFilters {
   search?: string
   departmentId?: string[]
+  designationId?: string[]
+  employeeTypeId?: string[]
   paymentStatus?: string
 }
 
@@ -522,6 +524,12 @@ function itemConditions(
   }
   if (filters.departmentId?.length) {
     conditions.push(`e.department_id = ANY($${push(filters.departmentId)}::uuid[])`)
+  }
+  if (filters.designationId?.length) {
+    conditions.push(`e.designation_id = ANY($${push(filters.designationId)}::uuid[])`)
+  }
+  if (filters.employeeTypeId?.length) {
+    conditions.push(`e.employee_type_id = ANY($${push(filters.employeeTypeId)}::uuid[])`)
   }
   if (filters.paymentStatus) conditions.push(`i.payment_status = $${push(filters.paymentStatus)}`)
 

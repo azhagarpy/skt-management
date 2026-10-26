@@ -20,7 +20,7 @@ import {
   Tabs,
 } from '../../components/ui'
 import { DataTable, type Column } from '../../components/tables/DataTable'
-import { DepartmentMultiSelector, useSalaryStructures } from '../../components/forms/selectors'
+import { DepartmentMultiSelector, SectionMultiSelector, SupplyTypeMultiSelector, useSalaryStructures } from '../../components/forms/selectors'
 import type {
   AssignmentAction,
   AssignmentPreview,
@@ -750,6 +750,8 @@ function AssignTab() {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [search, setSearch] = useState('')
   const [departmentIds, setDepartmentIds] = useState<string[]>([])
+  const [sectionIds, setSectionIds] = useState<string[]>([])
+  const [supplyTypeIds, setSupplyTypeIds] = useState<string[]>([])
   const [structureFilter, setStructureFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState<'CURRENT' | 'ALL'>('CURRENT')
   const [preview, setPreview] = useState<AssignmentPreview | null>(null)
@@ -784,6 +786,8 @@ function AssignTab() {
   const rows = (data ?? []).filter((row) => {
     if (statusFilter === 'CURRENT' && row.employmentStatus !== 'ACTIVE' && row.employmentStatus !== 'ON_NOTICE') return false
     if (departmentIds.length > 0 && !departmentIds.includes(row.departmentId ?? '')) return false
+    if (sectionIds.length > 0 && !sectionIds.includes(row.designationId ?? '')) return false
+    if (supplyTypeIds.length > 0 && !supplyTypeIds.includes(row.employeeTypeId ?? '')) return false
     if (structureFilter === 'NONE' && row.assignment) return false
     if (structureFilter && structureFilter !== 'NONE' && row.assignment?.salaryStructureId !== structureFilter) return false
     if (query && !row.employeeName.toLowerCase().includes(query) && !row.employeeCode.toLowerCase().includes(query)) return false
@@ -990,6 +994,12 @@ function AssignTab() {
           <SearchInput value={search} onChange={setSearch} placeholder="Employee name or code" />
           <Field label="Department" htmlFor="assign-department">
             <DepartmentMultiSelector id="assign-department" value={departmentIds} onChange={setDepartmentIds} />
+          </Field>
+          <Field label="Section" htmlFor="assign-section">
+            <SectionMultiSelector id="assign-section" value={sectionIds} onChange={setSectionIds} />
+          </Field>
+          <Field label="Supply type" htmlFor="assign-supply-type">
+            <SupplyTypeMultiSelector id="assign-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />
           </Field>
           <Field label={`Structure on ${formatDate(onDate)}`} htmlFor="assign-structure-filter">
             <Select id="assign-structure-filter" value={structureFilter} onChange={(event) => setStructureFilter(event.target.value)}>

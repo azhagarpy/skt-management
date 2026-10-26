@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import { authenticate, requireAuth } from '../../middleware/authenticate.js'
-import { requireAnyPermission } from '../../middleware/authorize.js'
+import { requireAnyPermission, requirePermissions } from '../../middleware/authorize.js'
 import { validate } from '../../middleware/validate.js'
 import { uploadAttendanceSheet } from '../../middleware/upload.js'
 import { asyncHandler } from '../../utils/async-handler.js'
@@ -11,11 +11,15 @@ import { PERMISSIONS } from '../auth/permissions.js'
 import { isoDateSchema } from '../employees/employees.validation.js'
 import * as service from './attendance.service.js'
 import * as importService from './attendance-import.service.js'
+import * as changeRequests from './attendance-change-requests.js'
 import { attendanceImportBodySchema, type AttendanceImportBody } from './attendance-import.validation.js'
 import {
   attendanceListQuerySchema,
   bulkMarkAttendanceSchema,
   calendarQuerySchema,
+  changeRequestDecisionSchema,
+  changeRequestListQuerySchema,
+  changeRequestSchema,
   dailySheetQuerySchema,
   markAttendanceSchema,
   monthlyQuerySchema,
@@ -23,6 +27,9 @@ import {
   type AttendanceListQuery,
   type BulkMarkAttendanceInput,
   type CalendarQuery,
+  type ChangeRequestDecision,
+  type ChangeRequestInput,
+  type ChangeRequestListQuery,
   type DailySheetQuery,
   type MarkAttendanceInput,
   type MonthlyQuery,
@@ -165,6 +172,65 @@ attendanceRouter.post(
         ? `Calendar applied: ${data.created} day(s) marked, ${data.cleared} no longer a holiday or weekly off cleared`
         : `Applied calendar defaults to ${data.created} day(s)`
     return sendSuccess(res, data, message)
+  }),
+)
+
+/**
+ * Change requests: a supervisor or manager asks for a day that is already
+ * marked to be changed; an administrator (attendance.edit) approves or rejects.
+ */
+attendanceRouter.get(
+  '/change-requests',
+  canManage,
+  validate({ query: changeRequestListQuerySchema }),
+  asyncHandler(async (req, res) => {
+    const auth = requireAuth(req)
+    return sendSuccess(res, await changeRequests.listChangeRequests(auth, req.query as unknown as ChangeRequestListQuery))
+  }),
+)
+
+attendanceRouter.post(
+  '/change-requests',
+  canManage,
+  validate({ body: changeRequestSchema }),
+  asyncHandler(async (req, res) => {
+    const auth = requireAuth(req)
+    const data = await changeRequests.requestChange(auth, req.body as ChangeRequestInput, auditContextFrom(req))
+    return sendCreated(res, data, 'Change request sent to an administrator')
+  }),
+)
+
+for (const [action, decision] of [
+  ['approve', 'APPROVED'],
+  ['reject', 'REJECTED'],
+] as const) {
+  attendanceRouter.post(
+    `/change-requests/:id/${action}`,
+    requirePermissions(PERMISSIONS.ATTENDANCE_EDIT),
+    validate({ params: z.object({ id: z.string().uuid() }), body: changeRequestDecisionSchema }),
+    asyncHandler(async (req, res) => {
+      const auth = requireAuth(req)
+      const { note } = req.body as ChangeRequestDecision
+      const data = await changeRequests.reviewChange(
+        auth,
+        req.params.id as string,
+        decision,
+        note ?? null,
+        auditContextFrom(req),
+      )
+      return sendSuccess(res, data, decision === 'APPROVED' ? 'Change approved and applied' : 'Change request rejected')
+    }),
+  )
+}
+
+attendanceRouter.post(
+  '/change-requests/:id/cancel',
+  canManage,
+  validate({ params: z.object({ id: z.string().uuid() }) }),
+  asyncHandler(async (req, res) => {
+    const auth = requireAuth(req)
+    const data = await changeRequests.cancelChange(auth, req.params.id as string, auditContextFrom(req))
+    return sendSuccess(res, data, 'Change request withdrawn')
   }),
 )
 

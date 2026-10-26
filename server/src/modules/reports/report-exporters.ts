@@ -142,10 +142,13 @@ export async function toExcel(payload: ExportPayload): Promise<Buffer> {
   return Buffer.from(buffer)
 }
 
-const PDF_MARGIN = 30
-const CELL_PAD_X = 3
-const CELL_PAD_Y = 3
-const PDF_FONT_SIZES = [7.5, 7, 6.5, 6]
+const PDF_MARGIN = 24
+const CELL_PAD_X = 4
+const CELL_PAD_Y = 4
+/** Largest first; the last is the smallest type that still reads comfortably on a printed A4 page. */
+const PDF_FONT_SIZES = [10, 9.5, 9]
+/** At most this many leading columns are repeated on every part of a report too wide for one page. */
+const PDF_MAX_KEY_COLUMNS = 2
 
 function isNumericFormat(format: ReportColumn['format']): boolean {
   return format === 'currency' || format === 'amount' || format === 'number' || format === 'days' || format === 'percent'
@@ -153,66 +156,130 @@ function isNumericFormat(format: ReportColumn['format']): boolean {
 
 type PdfDoc = InstanceType<typeof PDFDocument>
 
+/** One set of columns printed across the page: their indexes in the report, and their widths. */
+export interface PdfColumnPart {
+  columns: number[]
+  widths: number[]
+}
+
 /**
- * Column widths sized to the content: every column gets at least its longest
- * word (numbers never wrap), and whatever room is left goes to the columns
- * whose full text would otherwise wrap. Falls back to a smaller type size
- * when even the unwrappable minimum will not fit across the page.
+ * Each column's narrowest width (its longest word, or the whole value for a
+ * number, which never wraps) and its natural width (everything on one line).
  */
-function layoutColumns(
+function measureColumns(
   doc: PdfDoc,
   columns: ReportColumn[],
   cells: string[][],
-  pageWidth: number,
-): { widths: number[]; fontSize: number } {
+  fontSize: number,
+): { minimum: number[]; natural: number[] } {
   // pdfkit measures a word together with the space after it when wrapping, so
   // the space is counted here too or the word gets split mid-way.
   const longestWord = (text: string): number =>
     Math.max(0, ...text.split(/\s+/).filter(Boolean).map((word) => doc.widthOfString(`${word} `)))
 
-  let chosen: { widths: number[]; fontSize: number } | null = null
-  for (const fontSize of PDF_FONT_SIZES) {
-    const natural: number[] = []
-    const minimum: number[] = []
-
-    columns.forEach((column, index) => {
-      doc.font('Helvetica-Bold').fontSize(fontSize)
-      const headerWord = longestWord(column.label)
-      doc.font('Helvetica').fontSize(fontSize)
-      let full = 0
-      let word = 0
-      for (const row of cells) {
-        const text = row[index] ?? ''
-        if (!text) continue
-        full = Math.max(full, doc.widthOfString(text))
-        if (!isNumericFormat(column.format)) word = Math.max(word, longestWord(text))
-      }
-      const pad = CELL_PAD_X * 2 + 1
-      const min = Math.max(headerWord, isNumericFormat(column.format) ? full : word) + pad
-      minimum.push(min)
-      natural.push(Math.max(min, full + pad))
-    })
-
-    const sumMin = minimum.reduce((a, b) => a + b, 0)
-    const sumNatural = natural.reduce((a, b) => a + b, 0)
-    let widths: number[]
-    if (sumNatural <= pageWidth) {
-      // Everything fits on one line; share the spare room out evenly.
-      const spare = (pageWidth - sumNatural) / columns.length
-      widths = natural.map((width) => width + spare)
-    } else if (sumMin <= pageWidth) {
-      const ratio = (pageWidth - sumMin) / (sumNatural - sumMin)
-      widths = minimum.map((min, index) => min + ((natural[index] ?? min) - min) * ratio)
-    } else {
-      // Even the minimum overflows: scale down and let pdfkit break long words.
-      widths = minimum.map((min) => (min / sumMin) * pageWidth)
+  const minimum: number[] = []
+  const natural: number[] = []
+  columns.forEach((column, index) => {
+    doc.font('Helvetica-Bold').fontSize(fontSize)
+    const headerWord = longestWord(column.label)
+    doc.font('Helvetica').fontSize(fontSize)
+    let full = 0
+    let word = 0
+    for (const row of cells) {
+      const text = row[index] ?? ''
+      if (!text) continue
+      full = Math.max(full, doc.widthOfString(text))
+      if (!isNumericFormat(column.format)) word = Math.max(word, longestWord(text))
     }
+    const pad = CELL_PAD_X * 2 + 1
+    const min = Math.max(headerWord, isNumericFormat(column.format) ? full : word) + pad
+    minimum.push(min)
+    natural.push(Math.max(min, full + pad))
+  })
+  return { minimum, natural }
+}
 
-    chosen = { widths, fontSize }
-    if (sumMin <= pageWidth) break
+/**
+ * Widths for the given columns across the page: whatever room is left after
+ * every column's minimum goes to the columns whose full text would otherwise
+ * wrap. When even the minimums overflow, everything is scaled down and pdfkit
+ * breaks the long words.
+ */
+function fitWidths(indexes: number[], minimum: number[], natural: number[], pageWidth: number): number[] {
+  const mins = indexes.map((index) => minimum[index] ?? 0)
+  const naturals = indexes.map((index) => natural[index] ?? 0)
+  const sumMin = mins.reduce((a, b) => a + b, 0)
+  const sumNatural = naturals.reduce((a, b) => a + b, 0)
+  if (sumNatural <= pageWidth) {
+    // Everything fits on one line; share the spare room out evenly.
+    const spare = (pageWidth - sumNatural) / indexes.length
+    return naturals.map((width) => width + spare)
+  }
+  if (sumMin <= pageWidth) {
+    const ratio = (pageWidth - sumMin) / (sumNatural - sumMin)
+    return mins.map((min, index) => min + ((naturals[index] ?? min) - min) * ratio)
+  }
+  return mins.map((min) => (min / sumMin) * pageWidth)
+}
+
+/**
+ * Lays the columns out at the largest type size that fits them all across one
+ * page. A report too wide for that even at the smallest readable size is split
+ * into parts, each printed in full one after the other, and each repeating the
+ * leading text columns (the employee's code and name, as a rule) so every row
+ * can still be told apart. The type is never shrunk below that readable size.
+ */
+export function layoutPdfColumns(
+  doc: PdfDoc,
+  columns: ReportColumn[],
+  cells: string[][],
+  pageWidth: number,
+): { parts: PdfColumnPart[]; fontSize: number } {
+  const all = columns.map((_column, index) => index)
+
+  for (const fontSize of PDF_FONT_SIZES) {
+    const { minimum, natural } = measureColumns(doc, columns, cells, fontSize)
+    if (minimum.reduce((a, b) => a + b, 0) <= pageWidth) {
+      return { fontSize, parts: [{ columns: all, widths: fitWidths(all, minimum, natural, pageWidth) }] }
+    }
   }
 
-  return chosen as { widths: number[]; fontSize: number }
+  const fontSize = PDF_FONT_SIZES[PDF_FONT_SIZES.length - 1] as number
+  const { minimum, natural } = measureColumns(doc, columns, cells, fontSize)
+
+  // The leading text columns identify the row; keep them while they leave at least half the page for the rest.
+  const keys: number[] = []
+  let keyWidth = 0
+  for (const index of all.slice(0, PDF_MAX_KEY_COLUMNS)) {
+    const column = columns[index]
+    const width = minimum[index] ?? 0
+    if (!column || isNumericFormat(column.format) || keyWidth + width > pageWidth / 2) break
+    keys.push(index)
+    keyWidth += width
+  }
+
+  const groups: number[][] = []
+  let current: number[] = []
+  let used = keyWidth
+  for (const index of all.slice(keys.length)) {
+    const width = minimum[index] ?? 0
+    if (current.length > 0 && used + width > pageWidth) {
+      groups.push(current)
+      current = []
+      used = keyWidth
+    }
+    current.push(index)
+    used += width
+  }
+  if (current.length > 0) groups.push(current)
+
+  return {
+    fontSize,
+    parts: groups.map((group) => {
+      const indexes = [...keys, ...group]
+      return { columns: indexes, widths: fitWidths(indexes, minimum, natural, pageWidth) }
+    }),
+  }
 }
 
 export function toPdf(payload: ExportPayload): Promise<Buffer> {
@@ -230,7 +297,7 @@ export function toPdf(payload: ExportPayload): Promise<Buffer> {
 
     const left = PDF_MARGIN
     const pageWidth = doc.page.width - PDF_MARGIN * 2
-    const bottom = doc.page.height - PDF_MARGIN - 14
+    const bottom = doc.page.height - PDF_MARGIN - 16
 
     const cells = rows.map((row) => columns.map((column) => formatValue(row[column.key], column.format)))
     const hasTotals = columns.some((column) => column.total) && rows.length > 0
@@ -240,76 +307,86 @@ export function toPdf(payload: ExportPayload): Promise<Buffer> {
         )
       : null
 
-    const { widths, fontSize } = layoutColumns(doc, columns, totalCells ? [...cells, totalCells] : cells, pageWidth)
-    const xs = widths.reduce<number[]>((acc, _width, index) => {
-      acc.push(index === 0 ? left : (acc[index - 1] ?? left) + (widths[index - 1] ?? 0))
-      return acc
-    }, [])
+    const { parts, fontSize } = layoutPdfColumns(doc, columns, totalCells ? [...cells, totalCells] : cells, pageWidth)
 
-    const rowHeight = (values: string[], font: string): number => {
-      doc.font(font).fontSize(fontSize)
-      let tallest = 0
-      values.forEach((text, index) => {
-        const width = (widths[index] ?? 0) - CELL_PAD_X * 2
-        if (text) tallest = Math.max(tallest, doc.heightOfString(text, { width }))
-      })
-      return Math.max(tallest, fontSize * 1.2) + CELL_PAD_Y * 2
-    }
+    parts.forEach((part, partIndex) => {
+      const { widths } = part
+      const partColumns = part.columns.map((index) => columns[index])
+      const pick = (values: string[]): string[] => part.columns.map((index) => values[index] ?? '')
+      const xs = widths.reduce<number[]>((acc, _width, index) => {
+        acc.push(index === 0 ? left : (acc[index - 1] ?? left) + (widths[index - 1] ?? 0))
+        return acc
+      }, [])
 
-    const drawRow = (values: string[], y: number, height: number, font: string, color: string, fill?: string): void => {
-      if (fill) doc.rect(left, y, pageWidth, height).fill(fill)
-      doc.font(font).fontSize(fontSize).fillColor(color)
-      values.forEach((text, index) => {
-        if (!text) return
-        const column = columns[index]
-        doc.text(text, (xs[index] ?? left) + CELL_PAD_X, y + CELL_PAD_Y, {
-          width: (widths[index] ?? 0) - CELL_PAD_X * 2,
-          align: column && isNumericFormat(column.format) ? 'right' : 'left',
-          lineGap: 0,
+      const rowHeight = (values: string[], font: string): number => {
+        doc.font(font).fontSize(fontSize)
+        let tallest = 0
+        values.forEach((text, index) => {
+          const width = (widths[index] ?? 0) - CELL_PAD_X * 2
+          if (text) tallest = Math.max(tallest, doc.heightOfString(text, { width }))
         })
+        return Math.max(tallest, fontSize * 1.2) + CELL_PAD_Y * 2
+      }
+
+      const drawRow = (values: string[], y: number, height: number, font: string, color: string, fill?: string): void => {
+        if (fill) doc.rect(left, y, pageWidth, height).fill(fill)
+        doc.font(font).fontSize(fontSize).fillColor(color)
+        values.forEach((text, index) => {
+          if (!text) return
+          const column = partColumns[index]
+          doc.text(text, (xs[index] ?? left) + CELL_PAD_X, y + CELL_PAD_Y, {
+            width: (widths[index] ?? 0) - CELL_PAD_X * 2,
+            align: column && isNumericFormat(column.format) ? 'right' : 'left',
+            lineGap: 0,
+          })
+        })
+        doc
+          .moveTo(left, y + height)
+          .lineTo(left + pageWidth, y + height)
+          .lineWidth(0.5)
+          .strokeColor('#c9ced6')
+          .stroke()
+      }
+
+      const headerLabels = partColumns.map((column) => column?.label ?? '')
+      const headerHeight = rowHeight(headerLabels, 'Helvetica-Bold')
+      const partLabel = parts.length > 1 ? `   (columns part ${partIndex + 1} of ${parts.length})` : ''
+
+      const drawPageHeader = (): number => {
+        doc.font('Helvetica-Bold').fontSize(14).fillColor('#000000').text(organizationName, left, PDF_MARGIN)
+        doc.font('Helvetica').fontSize(11.5).text(`${definition.name}${partLabel}`, left)
+        doc.fontSize(9).fillColor('#444444')
+        if (filterSummary) doc.text(filterSummary, left, doc.y, { width: pageWidth })
+        doc.text(`Generated ${generatedAt.toISOString()}`, left)
+        const y = doc.y + 6
+        drawRow(headerLabels, y, headerHeight, 'Helvetica-Bold', '#000000', '#e6eaf0')
+        return y + headerHeight
+      }
+
+      if (partIndex > 0) doc.addPage()
+      let y = drawPageHeader()
+      cells.forEach((rowCells, index) => {
+        const values = pick(rowCells)
+        const height = rowHeight(values, 'Helvetica')
+        if (y + height > bottom) {
+          doc.addPage()
+          y = drawPageHeader()
+        }
+        drawRow(values, y, height, 'Helvetica', '#111111', index % 2 === 1 ? '#f4f6f9' : undefined)
+        y += height
       })
-      doc
-        .moveTo(left, y + height)
-        .lineTo(left + pageWidth, y + height)
-        .lineWidth(0.4)
-        .strokeColor('#d9dde3')
-        .stroke()
-    }
 
-    const headerLabels = columns.map((column) => column.label)
-    const headerHeight = rowHeight(headerLabels, 'Helvetica-Bold')
-
-    const drawPageHeader = (): number => {
-      doc.font('Helvetica-Bold').fontSize(13).fillColor('#000000').text(organizationName, left, PDF_MARGIN)
-      doc.font('Helvetica').fontSize(10).text(definition.name, left)
-      doc.fontSize(7.5).fillColor('#666666')
-      if (filterSummary) doc.text(filterSummary, left)
-      doc.text(`Generated ${generatedAt.toISOString()}`, left)
-      const y = doc.y + 6
-      drawRow(headerLabels, y, headerHeight, 'Helvetica-Bold', '#000000', '#eef1f5')
-      return y + headerHeight
-    }
-
-    let y = drawPageHeader()
-    cells.forEach((values, index) => {
-      const height = rowHeight(values, 'Helvetica')
-      if (y + height > bottom) {
-        doc.addPage()
-        y = drawPageHeader()
+      if (totalCells) {
+        const values = pick(totalCells)
+        const height = rowHeight(values, 'Helvetica-Bold')
+        if (y + height > bottom) {
+          doc.addPage()
+          y = drawPageHeader()
+        }
+        doc.moveTo(left, y).lineTo(left + pageWidth, y).lineWidth(0.8).strokeColor('#8a939e').stroke()
+        drawRow(values, y, height, 'Helvetica-Bold', '#000000', '#e6eaf0')
       }
-      drawRow(values, y, height, 'Helvetica', '#222222', index % 2 === 1 ? '#f8f9fb' : undefined)
-      y += height
     })
-
-    if (totalCells) {
-      const height = rowHeight(totalCells, 'Helvetica-Bold')
-      if (y + height > bottom) {
-        doc.addPage()
-        y = drawPageHeader()
-      }
-      doc.moveTo(left, y).lineTo(left + pageWidth, y).lineWidth(0.8).strokeColor('#9aa3ad').stroke()
-      drawRow(totalCells, y, height, 'Helvetica-Bold', '#000000', '#eef1f5')
-    }
 
     // Page numbers, written once every page exists.
     const range = doc.bufferedPageRange()
@@ -319,9 +396,9 @@ export function toPdf(payload: ExportPayload): Promise<Buffer> {
       doc.page.margins.bottom = 0
       doc
         .font('Helvetica')
-        .fontSize(7)
-        .fillColor('#888888')
-        .text(`Page ${page - range.start + 1} of ${range.count}`, left, doc.page.height - PDF_MARGIN - 6, {
+        .fontSize(8.5)
+        .fillColor('#555555')
+        .text(`Page ${page - range.start + 1} of ${range.count}`, left, doc.page.height - PDF_MARGIN - 8, {
           width: pageWidth,
           align: 'right',
           lineBreak: false,
@@ -405,6 +482,8 @@ export function describeFilters(filters: Record<string, unknown>): string {
     fromMonth: 'From month',
     toMonth: 'To month',
     departmentId: 'Department',
+    designationId: 'Section',
+    employeeTypeId: 'Supply type',
     supervisorId: 'Supervisor',
     employeeId: 'Employee',
     locationId: 'Location',

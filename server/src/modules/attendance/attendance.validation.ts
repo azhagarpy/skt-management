@@ -87,10 +87,39 @@ export const updateAttendanceSchema = z
     }
   })
 
+/** Asking an administrator to change a day that is already marked. */
+export const changeRequestSchema = z
+  .object({
+    employeeId: z.string().uuid('A valid employee is required'),
+    attendanceDate: isoDateSchema,
+    status: attendanceStatusSchema,
+    leaveTypeId: z.string().uuid().nullish(),
+    reason: z.string().trim().min(3, 'Say why the day should change').max(300),
+  })
+  .superRefine((value, ctx) => {
+    if ((value.status === 'ON_LEAVE' || value.status === 'HALF_DAY_LEAVE') && !value.leaveTypeId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['leaveTypeId'],
+        message: 'A leave type is required when asking for leave',
+      })
+    }
+  })
+
+export const changeRequestListQuerySchema = z.object({
+  status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']).optional(),
+})
+
+export const changeRequestDecisionSchema = z.object({
+  note: z.string().trim().max(300).nullish(),
+})
+
 /** The daily marking sheet: one row per employee for a single date. */
 export const dailySheetQuerySchema = z.object({
   date: isoDateSchema,
   departmentId: idListParam.optional(),
+  designationId: idListParam.optional(),
+  employeeTypeId: idListParam.optional(),
   supervisorId: z.string().uuid().optional(),
   locationId: z.string().uuid().optional(),
   search: z.string().trim().max(120).optional(),
@@ -106,6 +135,8 @@ export const attendanceListQuerySchema = z.object({
   to: isoDateSchema,
   employeeId: z.string().uuid().optional(),
   departmentId: idListParam.optional(),
+  designationId: idListParam.optional(),
+  employeeTypeId: idListParam.optional(),
   supervisorId: z.string().uuid().optional(),
   status: attendanceStatusSchema.optional(),
 })
@@ -127,6 +158,8 @@ export const calendarQuerySchema = z
     from: isoDateSchema,
     to: isoDateSchema,
     departmentId: idListParam.optional(),
+    designationId: idListParam.optional(),
+    employeeTypeId: idListParam.optional(),
     supervisorId: z.string().uuid().optional(),
     employeeId: z.string().uuid().optional(),
     search: z.string().trim().max(120).optional(),
@@ -149,3 +182,6 @@ export type DailySheetQuery = z.infer<typeof dailySheetQuerySchema>
 export type AttendanceListQuery = z.infer<typeof attendanceListQuerySchema>
 export type MonthlyQuery = z.infer<typeof monthlyQuerySchema>
 export type CalendarQuery = z.infer<typeof calendarQuerySchema>
+export type ChangeRequestInput = z.infer<typeof changeRequestSchema>
+export type ChangeRequestListQuery = z.infer<typeof changeRequestListQuerySchema>
+export type ChangeRequestDecision = z.infer<typeof changeRequestDecisionSchema>

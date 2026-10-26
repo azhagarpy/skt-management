@@ -125,6 +125,8 @@ export const bonusListQuerySchema = z.object({
   payrollMonth: z.coerce.number().int().min(1).max(12).optional(),
   status: bonusStatusSchema.optional(),
   departmentId: idListParam.optional(),
+  designationId: idListParam.optional(),
+  employeeTypeId: idListParam.optional(),
 })
 
 export type BonusInput = z.infer<typeof bonusSchema>
@@ -283,6 +285,8 @@ bonusRouter.get(
     if (filters.payrollMonth) conditions.push(`b.payroll_month = $${push(filters.payrollMonth)}`)
     if (filters.status) conditions.push(`b.status = $${push(filters.status)}`)
     if (filters.departmentId?.length) conditions.push(`e.department_id = ANY($${push(filters.departmentId)}::uuid[])`)
+    if (filters.designationId?.length) conditions.push(`e.designation_id = ANY($${push(filters.designationId)}::uuid[])`)
+    if (filters.employeeTypeId?.length) conditions.push(`e.employee_type_id = ANY($${push(filters.employeeTypeId)}::uuid[])`)
 
     const rows = await queryRows<BonusRow>(
       pool,

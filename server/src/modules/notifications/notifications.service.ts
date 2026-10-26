@@ -19,6 +19,8 @@ export type NotificationType =
   | 'PAYMENT_RECORDED'
   | 'PROFILE_INCOMPLETE'
   | 'ABSENCE_STREAK'
+  | 'ATTENDANCE_CHANGE_REQUESTED'
+  | 'ATTENDANCE_CHANGE_REVIEWED'
   | 'GENERAL'
 
 export interface NotificationInput {

@@ -162,7 +162,7 @@ async function main(): Promise<void> {
       `  Password:  ${DEFAULT_PASSWORD}`,
       ...ADMINS.map((admin) => `  Sign in:   ${admin.email}`),
       '',
-      'Set the workspace up from Organization, then Salary, Calendar and Employees.',
+      'Set the workspace up from Organization, then Salary, Holidays, Weekly offs and Employees.',
       'These accounts are for development only. Never seed a production database.',
       '',
     ].join('\n'),

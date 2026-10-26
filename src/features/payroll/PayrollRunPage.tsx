@@ -24,7 +24,7 @@ import {
   StatusBadge,
 } from '../../components/ui'
 import { DataTable, type Column } from '../../components/tables/DataTable'
-import { DepartmentMultiSelector, idsParam } from '../../components/forms/selectors'
+import { DepartmentMultiSelector, SectionMultiSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
 import type { PayrollItem, PayrollRun } from '../../types/api'
 import { StatutoryPaymentsCard } from './StatutoryPaymentsCard'
 
@@ -52,6 +52,8 @@ export default function PayrollRunPage() {
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [departmentIds, setDepartmentIds] = useState<string[]>([])
+  const [sectionIds, setSectionIds] = useState<string[]>([])
+  const [supplyTypeIds, setSupplyTypeIds] = useState<string[]>([])
   const [paymentStatus, setPaymentStatus] = useState('')
   const [confirm, setConfirm] = useState<null | 'approve' | 'lock' | 'unlock' | 'delete'>(null)
   const [calculation, setCalculation] = useState<CalculationResult | null>(null)
@@ -72,6 +74,8 @@ export default function PayrollRunPage() {
     pageSize: 25,
     search: search || undefined,
     departmentId: idsParam(departmentIds),
+    designationId: idsParam(sectionIds),
+    employeeTypeId: idsParam(supplyTypeIds),
     paymentStatus: paymentStatus || undefined,
   }
 
@@ -511,6 +515,12 @@ export default function PayrollRunPage() {
 
           <Field label="Department" htmlFor="run-department">
             <DepartmentMultiSelector id="run-department" value={departmentIds} onChange={setDepartmentIds} />
+          </Field>
+          <Field label="Section" htmlFor="run-section">
+            <SectionMultiSelector id="run-section" value={sectionIds} onChange={setSectionIds} />
+          </Field>
+          <Field label="Supply type" htmlFor="run-supply-type">
+            <SupplyTypeMultiSelector id="run-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />
           </Field>
 
           <Field label="Payment status" htmlFor="run-payment-status">

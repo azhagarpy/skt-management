@@ -565,7 +565,7 @@ export interface WeeklyOffCalendarEmployeeRow {
 
 export async function listEmployeesForWeeklyOffCalendar(
   scope: { sql: string; params: unknown[] },
-  filters: { departmentId?: string[]; supervisorId?: string; search?: string },
+  filters: { departmentId?: string[]; designationId?: string[]; employeeTypeId?: string[]; supervisorId?: string; search?: string },
   db: Queryable = pool,
 ): Promise<WeeklyOffCalendarEmployeeRow[]> {
   const params: unknown[] = [...scope.params]
@@ -576,6 +576,8 @@ export async function listEmployeesForWeeklyOffCalendar(
 
   const conditions = [`(${scope.sql})`, `e.employment_status <> 'INACTIVE'`]
   if (filters.departmentId?.length) conditions.push(`e.department_id = ANY($${push(filters.departmentId)}::uuid[])`)
+  if (filters.designationId?.length) conditions.push(`e.designation_id = ANY($${push(filters.designationId)}::uuid[])`)
+  if (filters.employeeTypeId?.length) conditions.push(`e.employee_type_id = ANY($${push(filters.employeeTypeId)}::uuid[])`)
   if (filters.supervisorId) conditions.push(`e.supervisor_id = $${push(filters.supervisorId)}`)
   if (filters.search) {
     const index = push(`%${filters.search}%`)

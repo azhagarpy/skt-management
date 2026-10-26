@@ -55,7 +55,7 @@ const FINISH: Record<RoleKey, TourStep> = {
     id: 'finish',
     title: 'Where to start',
     body:
-      'Set up in this order: Organization (departments, sections, locations) → Salary (components, then structures) → Calendar (holidays and weekly offs) → Employees → assign each a salary. Payroll needs all of it before it can calculate a month.',
+      'Set up in this order: Organization (departments, sections, locations) → Salary (components, then structures) → Holidays and Weekly offs → Employees → assign each a salary. Payroll needs all of it before it can calculate a month.',
   },
   MANAGER: {
     id: 'finish',
@@ -141,20 +141,27 @@ const MODULE_STEPS: TourStep[] = [
       'Approve or reject requests. An approved request writes itself back into attendance. Leave types are configured here too — whether a type is paid decides how payroll values those days.',
   },
   {
-    id: 'calendar',
-    target: navTarget('/calendar'),
-    title: 'Calendar',
+    id: 'holidays',
+    target: navTarget('/holidays'),
+    title: 'Holidays',
     body:
-      'Holidays and weekly offs. This defines what a working day actually is, so set it before you run a payroll month — otherwise every day counts as a working day.',
+      'The company holiday list. Together with weekly offs it defines what a working day actually is, so set it before you run a payroll month — otherwise every day counts as a working day.',
     roles: ['SUPER_ADMIN'],
   },
   {
-    id: 'calendar-read',
-    target: navTarget('/calendar'),
-    title: 'Calendar',
+    id: 'holidays-read',
+    target: navTarget('/holidays'),
+    title: 'Holidays',
     body:
-      'The company holiday list and the weekly off pattern. Worth checking before you apply for leave — holidays and weekly offs inside your dates usually do not use up your balance.',
+      'The company holiday list. Worth checking before you apply for leave — holidays inside your dates usually do not use up your balance.',
     roles: ['MANAGER', 'SUPERVISOR', 'EMPLOYEE'],
+  },
+  {
+    id: 'weekly-offs',
+    target: navTarget('/weekly-offs'),
+    title: 'Weekly offs',
+    body:
+      'Who is off on which day. Click a day to give employees a weekly off, for that day only or for every week from then on.',
   },
   {
     id: 'salary',

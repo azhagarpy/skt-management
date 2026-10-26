@@ -53,6 +53,9 @@ describe('role permission sets', () => {
     const supervisor = ROLE_PERMISSIONS.SUPERVISOR
     expect(supervisor).not.toContain(PERMISSIONS.EMPLOYEE_VIEW_ALL)
     expect(supervisor).not.toContain(PERMISSIONS.ATTENDANCE_MANAGE_ALL)
+    // Attendance is marked once; changing a marked day is the administrator's.
+    expect(supervisor).not.toContain(PERMISSIONS.ATTENDANCE_EDIT)
+    expect(ROLE_PERMISSIONS.MANAGER).not.toContain(PERMISSIONS.ATTENDANCE_EDIT)
     expect(supervisor).not.toContain(PERMISSIONS.PAYROLL_PROCESS)
     expect(supervisor).not.toContain(PERMISSIONS.USER_MANAGE)
     expect(supervisor).not.toContain(PERMISSIONS.AUDIT_VIEW)

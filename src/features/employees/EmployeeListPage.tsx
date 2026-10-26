@@ -8,7 +8,7 @@ import { useAuth } from '../../app/providers/AuthProvider'
 import { Avatar, Badge, Button, Card, Field, Modal, PageHeader, Pagination, ProgressBar, SearchInput, Select, StatusBadge } from '../../components/ui'
 import { useToast } from '../../app/providers/ToastProvider'
 import { DataTable, type Column } from '../../components/tables/DataTable'
-import { DepartmentMultiSelector, SupervisorSelector, idsParam } from '../../components/forms/selectors'
+import { DepartmentMultiSelector, SectionMultiSelector, SupervisorSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
 import type { EmployeeSummary } from '../../types/api'
 
 /**
@@ -78,6 +78,8 @@ export default function EmployeeListPage() {
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [departmentIds, setDepartmentIds] = useState<string[]>([])
+  const [sectionIds, setSectionIds] = useState<string[]>([])
+  const [supplyTypeIds, setSupplyTypeIds] = useState<string[]>([])
   const [supervisorId, setSupervisorId] = useState('')
   const [employmentStatus, setEmploymentStatus] = useState('ACTIVE')
   const [sortBy, setSortBy] = useState('employeeCode')
@@ -88,6 +90,8 @@ export default function EmployeeListPage() {
     pageSize: 25,
     search: search || undefined,
     departmentId: idsParam(departmentIds),
+    designationId: idsParam(sectionIds),
+    employeeTypeId: idsParam(supplyTypeIds),
     supervisorId: supervisorId || undefined,
     employmentStatus: employmentStatus || undefined,
     sortBy,
@@ -187,6 +191,8 @@ export default function EmployeeListPage() {
     await download('/reports/employee-master/export', 'employee-master.csv', {
       format: 'csv',
       departmentId: idsParam(departmentIds),
+      designationId: idsParam(sectionIds),
+      employeeTypeId: idsParam(supplyTypeIds),
       supervisorId: supervisorId || undefined,
       employmentStatus: employmentStatus || undefined,
     })
@@ -224,6 +230,12 @@ export default function EmployeeListPage() {
 
           <Field label="Department" htmlFor="filter-department">
             <DepartmentMultiSelector id="filter-department" value={departmentIds} onChange={resetToFirstPage(setDepartmentIds)} />
+          </Field>
+          <Field label="Section" htmlFor="filter-section">
+            <SectionMultiSelector id="filter-section" value={sectionIds} onChange={resetToFirstPage(setSectionIds)} />
+          </Field>
+          <Field label="Supply type" htmlFor="filter-supply-type">
+            <SupplyTypeMultiSelector id="filter-supply-type" value={supplyTypeIds} onChange={resetToFirstPage(setSupplyTypeIds)} />
           </Field>
 
           <Field label="Supervisor" htmlFor="filter-supervisor">

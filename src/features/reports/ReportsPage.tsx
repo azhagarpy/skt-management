@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Download, FileSpreadsheet, FileText, FileType, Printer } from 'lucide-react'
 import { download, fetchBlob, getWithMeta, get } from '../../lib/api'
@@ -18,7 +18,14 @@ import {
   Spinner,
   StatusBadge,
 } from '../../components/ui'
-import { DepartmentMultiSelector, EmployeeSelector, MultiSelect, SupervisorSelector } from '../../components/forms/selectors'
+import {
+  DepartmentMultiSelector,
+  EmployeeSelector,
+  MultiSelect,
+  SectionMultiSelector,
+  SupervisorSelector,
+  SupplyTypeMultiSelector,
+} from '../../components/forms/selectors'
 import type { ReportColumn, ReportDescriptor } from '../../types/api'
 
 /** The ways a report's period can be chosen, and the filters each one sends. */
@@ -58,6 +65,41 @@ function saveColumnChoice(choice: Record<string, string[]>): void {
   }
 }
 
+/** Whether the list of available reports is open, remembered in this browser only. Closed until opened. */
+const CATALOGUE_OPEN_KEY = 'skt.reports.catalogueOpen'
+
+function loadCatalogueOpen(): boolean {
+  try {
+    return window.localStorage.getItem(CATALOGUE_OPEN_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
+function saveCatalogueOpen(open: boolean): void {
+  try {
+    window.localStorage.setItem(CATALOGUE_OPEN_KEY, String(open))
+  } catch {
+    // Not remembered; the list stays as it is until the page is left.
+  }
+}
+
+/** Columns that say whose row it is. */
+const IDENTITY_COLUMNS = new Set(['employee_code', 'employee_name', 'ip_number', 'ip_name'])
+
+/**
+ * How many leading columns stay in view while the table scrolls sideways:
+ * through the employee's ID and name when they lead the table (after a Month
+ * column, say), otherwise just the first column.
+ */
+function frozenColumnCount(columns: ReportColumn[]): number {
+  let count = Math.min(columns.length, 1)
+  columns.slice(0, 3).forEach((column, index) => {
+    if (IDENTITY_COLUMNS.has(column.key)) count = index + 1
+  })
+  return count
+}
+
 const isNumeric = (format: ReportColumn['format']): boolean =>
   format === 'currency' || format === 'amount' || format === 'days' || format === 'number'
 
@@ -86,6 +128,8 @@ export default function ReportsPage() {
     from: '',
     to: '',
     departmentId: '',
+    designationId: '',
+    employeeTypeId: '',
     supervisorId: '',
     employeeId: '',
     employmentStatus: '',
@@ -94,6 +138,14 @@ export default function ReportsPage() {
     attendanceStatus: '',
   })
   const [columnChoice, setColumnChoice] = useState<Record<string, string[]>>(loadColumnChoice)
+  const [catalogueOpen, setCatalogueOpen] = useState(loadCatalogueOpen)
+
+  const toggleCatalogue = (): void => {
+    setCatalogueOpen((open) => {
+      saveCatalogueOpen(!open)
+      return !open
+    })
+  }
 
   const catalogueQuery = useQuery({
     queryKey: ['reports', 'catalogue'],
@@ -161,6 +213,45 @@ export default function ReportsPage() {
   const hasTotals = columns.some((column) => column.total) && Object.keys(grandTotals).length > 0
   // With a single page the page total is the grand total, so only one is shown.
   const isPaged = ((meta?.totalPages as number | undefined) ?? 1) > 1
+
+  // The ID and name stay put while the other columns scroll past them. Each
+  // frozen column sits where the ones before it end, so their widths are
+  // measured, and measured again whenever one of them changes size.
+  const frozen = frozenColumnCount(columns)
+  const columnKeys = columns.map((column) => column.key).join(',')
+  const headerRowRef = useRef<HTMLTableRowElement>(null)
+  const [frozenLeft, setFrozenLeft] = useState<number[]>([])
+  useLayoutEffect(() => {
+    const row = headerRowRef.current
+    if (!row) return undefined
+    const cells = Array.from(row.cells).slice(0, frozen)
+    const measure = (): void => {
+      let left = 0
+      const next = cells.map((cell) => {
+        const at = left
+        left += cell.getBoundingClientRect().width
+        return at
+      })
+      setFrozenLeft((current) =>
+        current.length === next.length && current.every((value, index) => value === next[index]) ? current : next,
+      )
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    for (const cell of cells) observer.observe(cell)
+    return () => observer.disconnect()
+  }, [frozen, columnKeys, rows.length > 0])
+
+  const cellClass = (column: ReportColumn, index: number): string =>
+    [
+      isNumeric(column.format) ? 'align-right' : '',
+      index < frozen ? 'report-frozen' : '',
+      index === frozen - 1 ? 'report-frozen-last' : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
+  const cellStyle = (index: number): CSSProperties | undefined =>
+    index < frozen ? { left: frozenLeft[index] ?? 0 } : undefined
 
   const setFilter = (key: string, value: string): void => {
     setFilters((current) => ({ ...current, [key]: value }))
@@ -429,6 +520,26 @@ export default function ReportsPage() {
             </Field>
           ) : null}
 
+          {report?.filters.includes('designationId') ? (
+            <Field label="Section" htmlFor="report-section">
+              <SectionMultiSelector
+                id="report-section"
+                value={filters.designationId ? filters.designationId.split(',') : []}
+                onChange={(ids) => setFilter('designationId', ids.join(','))}
+              />
+            </Field>
+          ) : null}
+
+          {report?.filters.includes('employeeTypeId') ? (
+            <Field label="Supply type" htmlFor="report-supply-type">
+              <SupplyTypeMultiSelector
+                id="report-supply-type"
+                value={filters.employeeTypeId ? filters.employeeTypeId.split(',') : []}
+                onChange={(ids) => setFilter('employeeTypeId', ids.join(','))}
+              />
+            </Field>
+          ) : null}
+
           {report?.filters.includes('employeeId') ? (
             <Field label="Employee" htmlFor="report-employee">
               <EmployeeSelector
@@ -558,11 +669,12 @@ export default function ReportsPage() {
           <div className="data-table-wrapper report-table-wrapper">
             <table className="data-table report-table">
               <caption className="sr-only">{report?.name}</caption>
-              {/* The header and the all-pages total stay pinned while the rows scroll. */}
+              {/* The header and the all-pages total stay pinned while the rows scroll,
+                  and the ID and name columns while the others scroll sideways. */}
               <thead>
-                <tr className="report-header-row">
-                  {columns.map((column) => (
-                    <th key={column.key} className={isNumeric(column.format) ? 'align-right' : ''}>
+                <tr className="report-header-row" ref={headerRowRef}>
+                  {columns.map((column, index) => (
+                    <th key={column.key} className={cellClass(column, index)} style={cellStyle(index)}>
                       {column.label}
                     </th>
                   ))}
@@ -570,7 +682,7 @@ export default function ReportsPage() {
                 {hasTotals ? (
                   <tr className="report-grand-total">
                     {columns.map((column, index) => (
-                      <td key={column.key} data-label={column.label} className={isNumeric(column.format) ? 'align-right' : ''}>
+                      <td key={column.key} data-label={column.label} className={cellClass(column, index)} style={cellStyle(index)}>
                         {totalCell(column, index, 'All pages total', grandTotals)}
                       </td>
                     ))}
@@ -578,12 +690,12 @@ export default function ReportsPage() {
                 ) : null}
               </thead>
               <tbody>
-                {rows.map((row, index) => (
-                  <tr key={index}>
-                    {columns.map((column) => {
+                {rows.map((row, rowIndex) => (
+                  <tr key={rowIndex}>
+                    {columns.map((column, index) => {
                       const value = row[column.key]
                       return (
-                        <td key={column.key} data-label={column.label} className={isNumeric(column.format) ? 'align-right' : ''}>
+                        <td key={column.key} data-label={column.label} className={cellClass(column, index)} style={cellStyle(index)}>
                           {isStatusColumn(column.key) && typeof value === 'string' ? (
                             <StatusBadge status={value} />
                           ) : (
@@ -599,7 +711,7 @@ export default function ReportsPage() {
                 <tfoot>
                   <tr>
                     {columns.map((column, index) => (
-                      <td key={column.key} data-label={column.label} className={isNumeric(column.format) ? 'align-right' : ''}>
+                      <td key={column.key} data-label={column.label} className={cellClass(column, index)} style={cellStyle(index)}>
                         {totalCell(column, index, 'Page total', totals)}
                       </td>
                     ))}
@@ -621,7 +733,12 @@ export default function ReportsPage() {
         ) : null}
       </Card>
 
-      <Card title="Available reports" padded={false}>
+      <Card
+        title={`Available reports (${reports.length})`}
+        padded={false}
+        collapsed={!catalogueOpen}
+        onToggle={toggleCatalogue}
+      >
         <div className="data-table-wrapper">
           <table className="data-table">
             <thead>

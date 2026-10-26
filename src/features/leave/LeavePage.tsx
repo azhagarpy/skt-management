@@ -21,7 +21,7 @@ import {
   Textarea,
 } from '../../components/ui'
 import { DataTable, type Column } from '../../components/tables/DataTable'
-import { DepartmentMultiSelector, idsParam } from '../../components/forms/selectors'
+import { DepartmentMultiSelector, SectionMultiSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
 import { LeaveTypesTab } from './LeaveTypesTab'
 import type { LeaveRequest } from '../../types/api'
 
@@ -38,6 +38,8 @@ export default function LeavePage() {
   const [page, setPage] = useState(1)
   const [status, setStatus] = useState('PENDING')
   const [departmentIds, setDepartmentIds] = useState<string[]>([])
+  const [sectionIds, setSectionIds] = useState<string[]>([])
+  const [supplyTypeIds, setSupplyTypeIds] = useState<string[]>([])
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [decision, setDecision] = useState<{ request: LeaveRequest; action: 'approve' | 'reject' } | null>(null)
@@ -51,6 +53,8 @@ export default function LeavePage() {
     pageSize: 25,
     status: status || undefined,
     departmentId: idsParam(departmentIds),
+    designationId: idsParam(sectionIds),
+    employeeTypeId: idsParam(supplyTypeIds),
     from: from || undefined,
     to: to || undefined,
     sortBy: 'createdAt',
@@ -208,6 +212,26 @@ export default function LeavePage() {
                   value={departmentIds}
                   onChange={(ids) => {
                     setDepartmentIds(ids)
+                    setPage(1)
+                  }}
+                />
+              </Field>
+              <Field label="Section" htmlFor="leave-section">
+                <SectionMultiSelector
+                  id="leave-section"
+                  value={sectionIds}
+                  onChange={(ids) => {
+                    setSectionIds(ids)
+                    setPage(1)
+                  }}
+                />
+              </Field>
+              <Field label="Supply type" htmlFor="leave-supply-type">
+                <SupplyTypeMultiSelector
+                  id="leave-supply-type"
+                  value={supplyTypeIds}
+                  onChange={(ids) => {
+                    setSupplyTypeIds(ids)
                     setPage(1)
                   }}
                 />

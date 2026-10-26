@@ -307,6 +307,67 @@ export function DepartmentMultiSelector({
   )
 }
 
+/** Pick any number of sections (designations); none picked means all of them. */
+export function SectionMultiSelector({
+  value,
+  onChange,
+  id,
+  allLabel = 'All sections',
+  disabled,
+}: {
+  value: string[]
+  onChange: (ids: string[]) => void
+  id?: string
+  allLabel?: string
+  disabled?: boolean
+}) {
+  const { data, isLoading } = useDesignations()
+  const options = useMemo(
+    () => (data ?? []).map((designation) => ({ value: designation.id, label: designation.name })),
+    [data],
+  )
+  return (
+    <MultiSelect
+      id={id}
+      options={options}
+      value={value}
+      onChange={onChange}
+      allLabel={allLabel}
+      searchPlaceholder="Search sections"
+      disabled={disabled || isLoading}
+    />
+  )
+}
+
+/** Pick any number of supply types (employee types); none picked means all of them. */
+export function SupplyTypeMultiSelector({
+  value,
+  onChange,
+  id,
+  allLabel = 'All supply types',
+  disabled,
+}: {
+  value: string[]
+  onChange: (ids: string[]) => void
+  id?: string
+  allLabel?: string
+  disabled?: boolean
+}) {
+  const { data, isLoading } = useEmployeeTypes()
+  const options = useMemo(() => (data ?? []).map((type) => ({ value: type.id, label: type.name })), [data])
+  return (
+    <MultiSelect
+      id={id}
+      options={options}
+      value={value}
+      onChange={onChange}
+      allLabel={allLabel}
+      searchPlaceholder="Search supply types"
+      disabled={disabled || isLoading}
+    />
+  )
+}
+
 export function DepartmentSelector({ value, onChange, id, includeAll = true, allLabel = 'All departments', disabled, required }: SelectorProps) {
   const { data, isLoading } = useDepartments()
   return (

@@ -543,7 +543,9 @@ export interface EmployeeAssignmentRow {
   employment_status: string
   department_id: string | null
   department_name: string | null
+  designation_id: string | null
   designation_name: string | null
+  employee_type_id: string | null
   assignment_id: string | null
   salary_structure_id: string | null
   structure_name: string | null
@@ -563,7 +565,7 @@ export async function listEmployeeAssignmentsOn(
   return queryRows<EmployeeAssignmentRow>(
     db,
     `SELECT e.id AS employee_id, e.employee_code, e.first_name, e.middle_name, e.last_name, e.employment_status,
-            e.department_id, d.name AS department_name, g.name AS designation_name,
+            e.department_id, d.name AS department_name, e.designation_id, g.name AS designation_name, e.employee_type_id,
             a.id AS assignment_id, a.salary_structure_id, s.name AS structure_name, s.salary_basis,
             a.effective_from, a.effective_to, a.override_amount
        FROM employees e

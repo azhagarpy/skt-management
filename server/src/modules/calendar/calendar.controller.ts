@@ -236,6 +236,8 @@ export const getWeeklyOffCalendar = asyncHandler(async (req: Request, res: Respo
   const [employees, calendar] = await Promise.all([
     repository.listEmployeesForWeeklyOffCalendar(clause, {
       departmentId: query.departmentId,
+      designationId: query.designationId,
+      employeeTypeId: query.employeeTypeId,
       supervisorId: query.supervisorId,
       search: query.search,
     }),

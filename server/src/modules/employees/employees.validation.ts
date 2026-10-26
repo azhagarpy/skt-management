@@ -167,13 +167,15 @@ export const employeeListQuerySchema = paginationSchema.extend({
   search: z.string().trim().max(160).optional(),
   /** One or more departments. */
   departmentId: idListParam.optional(),
-  designationId: z.string().uuid().optional(),
+  /** One or more sections. */
+  designationId: idListParam.optional(),
   locationId: z.string().uuid().optional(),
   supervisorId: z.string().uuid().optional(),
   employmentStatus: employmentStatusSchema.optional(),
   employmentType: employmentTypeSchema.optional(),
   salaryBasis: salaryBasisSchema.optional(),
-  employeeTypeId: employeeTypeIdSchema.optional(),
+  /** One or more supply types. */
+  employeeTypeId: idListParam.optional(),
   plant: plantSchema.optional(),
   isSupervisor: z
     .union([z.boolean(), z.enum(['true', 'false'])])

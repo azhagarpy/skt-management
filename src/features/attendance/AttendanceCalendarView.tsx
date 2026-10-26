@@ -5,8 +5,9 @@ import { get, patch, post } from '../../lib/api'
 import { MONTH_NAMES, todayIso } from '../../lib/format'
 import { useToast } from '../../app/providers/ToastProvider'
 import { Avatar, Button, ErrorState, Field, Modal, SearchInput, Select, Spinner, Tabs, Textarea } from '../../components/ui'
-import { DepartmentMultiSelector, EmployeeSelector, SupervisorSelector, idsParam, useLeaveTypes } from '../../components/forms/selectors'
+import { DepartmentMultiSelector, EmployeeSelector, SectionMultiSelector, SupervisorSelector, SupplyTypeMultiSelector, idsParam, useLeaveTypes } from '../../components/forms/selectors'
 import type { AttendanceCalendar, AttendanceCalendarDay, AttendanceStatus, CalendarStatus } from '../../types/api'
+import { RequestChangeModal } from './AttendanceChangeRequests'
 
 /**
  * The attendance calendar: a month or a week at a glance.
@@ -869,6 +870,8 @@ export function AttendanceCalendarView({
   const [mode, setMode] = useState<Mode>('month')
   const [anchor, setAnchor] = useState(today)
   const [departmentIds, setDepartmentIds] = useState<string[]>([])
+  const [sectionIds, setSectionIds] = useState<string[]>([])
+  const [supplyTypeIds, setSupplyTypeIds] = useState<string[]>([])
   const [supervisorId, setSupervisorId] = useState('')
   const [employeeId, setEmployeeId] = useState(initialEmployeeId ?? '')
   const [openDate, setOpenDate] = useState<string | null>(null)
@@ -880,6 +883,8 @@ export function AttendanceCalendarView({
     from,
     to,
     departmentId: idsParam(departmentIds),
+    designationId: idsParam(sectionIds),
+    employeeTypeId: idsParam(supplyTypeIds),
     supervisorId: supervisorId || undefined,
     employeeId: employeeId || undefined,
   }
@@ -974,6 +979,12 @@ export function AttendanceCalendarView({
         <Field label="Department" htmlFor="calendar-department">
           <DepartmentMultiSelector id="calendar-department" value={departmentIds} onChange={setDepartmentIds} />
         </Field>
+        <Field label="Section" htmlFor="calendar-section">
+          <SectionMultiSelector id="calendar-section" value={sectionIds} onChange={setSectionIds} />
+        </Field>
+        <Field label="Supply type" htmlFor="calendar-supply-type">
+          <SupplyTypeMultiSelector id="calendar-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />
+        </Field>
         <Field label="Supervisor" htmlFor="calendar-supervisor">
           <SupervisorSelector id="calendar-supervisor" value={supervisorId} onChange={setSupervisorId} />
         </Field>
@@ -1026,7 +1037,13 @@ export function AttendanceCalendarView({
 
             {single ? (
               <>
-                {data.canEdit ? <p className="subtle att-hint">Click a day to change its status.</p> : null}
+                {data.canEdit ? (
+                  <p className="subtle att-hint">
+                    {data.canChangeMarked
+                      ? 'Click a day to change its status.'
+                      : 'Click a day to mark it. A day already marked can only be changed by an administrator: click it to ask for the change.'}
+                  </p>
+                ) : null}
                 {mode === 'month' ? (
                   <PersonMonth days={data.days} today={today} canEdit={data.canEdit} leaveTypeNames={leaveTypeNames} onEdit={setEditDate} />
                 ) : (
@@ -1070,8 +1087,39 @@ export function AttendanceCalendarView({
         />
       ) : null}
 
-      {editDay && single ? (
-        <EditDayModal key={editDay.date} employee={single} day={editDay} onClose={() => setEditDate(null)} />
+      {editDay && single && data ? (
+        editDay.record?.isMarked && !editDay.record.isLocked && !data.canChangeMarked ? (
+          editDay.pendingChange ? (
+            <Modal
+              open
+              title={longDate(editDay.date)}
+              description={`${single.name} · ${single.employeeCode}`}
+              onClose={() => setEditDate(null)}
+              size="sm"
+              footer={
+                <Button variant="secondary" onClick={() => setEditDate(null)}>
+                  Close
+                </Button>
+              }
+            >
+              <div className="alert alert-info">
+                A change to <strong>{META.get(editDay.pendingChange.requestedStatus)?.label.toLowerCase()}</strong> is
+                waiting for an administrator: “{editDay.pendingChange.reason}”. You can withdraw it under Change requests.
+              </div>
+            </Modal>
+          ) : (
+            <RequestChangeModal
+              key={editDay.date}
+              employee={{ id: single.id, name: single.name, code: single.employeeCode }}
+              date={editDay.date}
+              currentStatus={editDay.record.status}
+              currentLeaveTypeId={editDay.record.leaveTypeId}
+              onClose={() => setEditDate(null)}
+            />
+          )
+        ) : (
+          <EditDayModal key={editDay.date} employee={single} day={editDay} onClose={() => setEditDate(null)} />
+        )
       ) : null}
     </div>
   )

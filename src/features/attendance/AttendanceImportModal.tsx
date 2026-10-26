@@ -136,7 +136,7 @@ export default function AttendanceImportModal({ open, onClose }: { open: boolean
   const canImport =
     Boolean(data) && !preview.isFetching && !preview.error && willWrite > 0 && (!hasConflicts || conflictMode !== '')
   const skippedTotal = summary
-    ? summary.notEmployed + summary.locked + summary.protectedLeave + summary.unrecognisedCodes
+    ? summary.notEmployed + summary.locked + summary.protectedLeave + summary.alreadyMarked + summary.unrecognisedCodes
     : 0
 
   return (
@@ -373,6 +373,7 @@ function Notes({ data }: { data: AttendanceImportPreview }) {
   }
   if (summary.absentAsDayOff > 0) notes.push(`${summary.absentAsDayOff} absent mark(s) fall on a paid holiday or weekly off and will be recorded as that day off, so they stay paid.`)
   if (summary.protectedLeave > 0) notes.push(`${summary.protectedLeave} day(s) are on approved leave and were left as they are.`)
+  if (summary.alreadyMarked > 0) notes.push(`${summary.alreadyMarked} day(s) are already marked and were left as they are. Only an administrator can change them: send a change request from the attendance calendar.`)
   if (summary.locked > 0) notes.push(`${summary.locked} day(s) belong to a locked payroll run and cannot be changed.`)
   if (summary.notEmployed > 0) notes.push(`${summary.notEmployed} day(s) fall before joining or after the exit date.`)
   if (summary.unrecognisedCodes > 0) notes.push(`${summary.unrecognisedCodes} cell(s) hold a code that is not recognised (P, A, HF, WO, H).`)

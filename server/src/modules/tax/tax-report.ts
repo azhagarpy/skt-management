@@ -140,6 +140,8 @@ const taxPeriodShape = {
   toYear: z.coerce.number().int().min(1970).max(2200),
   toMonth: z.coerce.number().int().min(1).max(12),
   departmentId: idListParam.optional(),
+  designationId: idListParam.optional(),
+  employeeTypeId: idListParam.optional(),
 }
 
 /** Rejects a backwards period, or one longer than a year. */

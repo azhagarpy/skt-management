@@ -22,7 +22,7 @@ import {
   Textarea,
 } from '../../components/ui'
 import { DataTable, type Column } from '../../components/tables/DataTable'
-import { DepartmentMultiSelector, DepartmentSelector, idsParam, useDepartments } from '../../components/forms/selectors'
+import { DepartmentMultiSelector, DepartmentSelector, SectionMultiSelector, SupplyTypeMultiSelector, idsParam, useDepartments } from '../../components/forms/selectors'
 import { MonthRangeFields, type MonthRange } from '../../components/forms/MonthRange'
 import { MarkPaidModal, PayoutSummary } from '../../components/forms/Payout'
 import type { Bonus, EmployeeSummary } from '../../types/api'
@@ -87,6 +87,8 @@ export default function BonusesPage() {
   const [month, setMonth] = useState<number | ''>('')
   const [status, setStatus] = useState('')
   const [departmentFilter, setDepartmentFilter] = useState<string[]>([])
+  const [sectionFilter, setSectionFilter] = useState<string[]>([])
+  const [supplyTypeFilter, setSupplyTypeFilter] = useState<string[]>([])
   const [adding, setAdding] = useState(false)
   const [tab, setTab] = useState('bonuses')
   const [deleteTarget, setDeleteTarget] = useState<Bonus | null>(null)
@@ -102,6 +104,8 @@ export default function BonusesPage() {
     payrollMonth: month === '' ? undefined : month,
     status: status || undefined,
     departmentId: idsParam(departmentFilter),
+    designationId: idsParam(sectionFilter),
+    employeeTypeId: idsParam(supplyTypeFilter),
   }
 
   const { data, isFetching, error, refetch } = useQuery({
@@ -342,6 +346,12 @@ export default function BonusesPage() {
 
           <Field label="Department" htmlFor="bonus-department-filter">
             <DepartmentMultiSelector id="bonus-department-filter" value={departmentFilter} onChange={setDepartmentFilter} />
+          </Field>
+          <Field label="Section" htmlFor="bonus-section-filter">
+            <SectionMultiSelector id="bonus-section-filter" value={sectionFilter} onChange={setSectionFilter} />
+          </Field>
+          <Field label="Supply type" htmlFor="bonus-supply-type-filter">
+            <SupplyTypeMultiSelector id="bonus-supply-type-filter" value={supplyTypeFilter} onChange={setSupplyTypeFilter} />
           </Field>
 
           <Field label="Status" htmlFor="bonus-status">
@@ -710,13 +720,17 @@ function EmployeePicker({
 }) {
   const [search, setSearch] = useState('')
   const [departmentIds, setDepartmentIds] = useState<string[]>([])
+  const [sectionIds, setSectionIds] = useState<string[]>([])
+  const [supplyTypeIds, setSupplyTypeIds] = useState<string[]>([])
 
   const { data, isFetching } = useQuery({
-    queryKey: ['employees', 'bonus-picker', search.trim(), departmentIds],
+    queryKey: ['employees', 'bonus-picker', search.trim(), departmentIds, sectionIds, supplyTypeIds],
     queryFn: () =>
       getWithMeta<EmployeeSummary[]>('/employees', {
         search: search.trim() || undefined,
         departmentId: idsParam(departmentIds),
+        designationId: idsParam(sectionIds),
+        employeeTypeId: idsParam(supplyTypeIds),
         employmentStatus: 'ACTIVE',
         pageSize: 200,
       }),
@@ -754,6 +768,8 @@ function EmployeePicker({
             onChange={(event) => setSearch(event.target.value)}
           />
           <DepartmentMultiSelector value={departmentIds} onChange={setDepartmentIds} />
+          <SectionMultiSelector value={sectionIds} onChange={setSectionIds} />
+          <SupplyTypeMultiSelector value={supplyTypeIds} onChange={setSupplyTypeIds} />
         </div>
 
         <div
@@ -820,6 +836,8 @@ function BonusStatementTab({ years }: { years: number[] }) {
   const [percentage, setPercentage] = useState('8.33')
   const [minManDays, setMinManDays] = useState('30')
   const [departmentIds, setDepartmentIds] = useState<string[]>([])
+  const [sectionIds, setSectionIds] = useState<string[]>([])
+  const [supplyTypeIds, setSupplyTypeIds] = useState<string[]>([])
   const [exporting, setExporting] = useState(false)
 
   const length = monthsInRange(period.fromYear, period.fromMonth, period.toYear, period.toMonth)
@@ -830,6 +848,8 @@ function BonusStatementTab({ years }: { years: number[] }) {
     percentage: Number(percentage),
     minManDays: Number(minManDays) || 0,
     departmentId: idsParam(departmentIds),
+    designationId: idsParam(sectionIds),
+    employeeTypeId: idsParam(supplyTypeIds),
   }
 
   const { data, isFetching, error } = useQuery({
@@ -910,6 +930,12 @@ function BonusStatementTab({ years }: { years: number[] }) {
             </Field>
             <Field label="Department" htmlFor="statement-department">
               <DepartmentMultiSelector id="statement-department" value={departmentIds} onChange={setDepartmentIds} />
+            </Field>
+            <Field label="Section" htmlFor="statement-section">
+              <SectionMultiSelector id="statement-section" value={sectionIds} onChange={setSectionIds} />
+            </Field>
+            <Field label="Supply type" htmlFor="statement-supply-type">
+              <SupplyTypeMultiSelector id="statement-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />
             </Field>
           </div>
         </div>

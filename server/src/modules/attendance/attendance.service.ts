@@ -43,11 +43,39 @@ function viewScope(auth: AuthContext): EmployeeScope {
   })
 }
 
-function manageScope(auth: AuthContext): EmployeeScope {
+export function manageScope(auth: AuthContext): EmployeeScope {
   return resolveScope(auth, {
     all: PERMISSIONS.ATTENDANCE_MANAGE_ALL,
     team: PERMISSIONS.ATTENDANCE_MANAGE_TEAM,
   })
+}
+
+/** Sources that put a day down from the company calendar, rather than anyone marking it. */
+const CALENDAR_SOURCES = new Set(['HOLIDAY_RULE', 'WEEKLY_OFF_RULE'])
+
+/**
+ * Whether a day already carries attendance someone marked - by hand, in bulk,
+ * from the Face ID sheet or by an approved leave. A holiday or weekly off that
+ * "Apply calendar" filled in is still open to be marked.
+ */
+export function isMarked(record: { source: string } | null | undefined): boolean {
+  return Boolean(record) && !CALENDAR_SOURCES.has((record as { source: string }).source)
+}
+
+/**
+ * Attendance is marked once. Changing a marked day takes `attendance.edit` (a
+ * Super Admin, or anyone it is granted to); everyone else asks for the change
+ * through a change request.
+ */
+export function canChangeMarked(auth: AuthContext): boolean {
+  return auth.has(PERMISSIONS.ATTENDANCE_EDIT)
+}
+
+export const ALREADY_MARKED_MESSAGE =
+  'Attendance for this day is already marked. Only an administrator can change it: send them a change request.'
+
+function assertMayChange(auth: AuthContext, existing: repository.AttendanceRow | null): void {
+  if (isMarked(existing) && !canChangeMarked(auth)) throw ApiError.forbidden(ALREADY_MARKED_MESSAGE)
 }
 
 /**
@@ -109,6 +137,7 @@ export async function getDailySheet(auth: AuthContext, query: DailySheetQuery) {
   ])
 
   const canManage = auth.hasAny(PERMISSIONS.ATTENDANCE_MANAGE_ALL, PERMISSIONS.ATTENDANCE_MANAGE_TEAM)
+  const canChange = canChangeMarked(auth)
 
   const items = rows.map((row) => {
     const day = calendar.dayFor(query.date, {
@@ -135,6 +164,8 @@ export async function getDailySheet(auth: AuthContext, query: DailySheetQuery) {
       shiftName: row.shift_name,
       remarks: row.remarks,
       isLocked: row.locked_by_payroll_run_id !== null,
+      isMarked: isMarked(row.source === null ? null : { source: row.source }),
+      pendingChangeRequestId: row.pending_change_request_id,
       // What the configured calendar says this day is, before any marking.
       dayKind: day.kind,
       holidayName: day.holidayName,
@@ -154,7 +185,7 @@ export async function getDailySheet(auth: AuthContext, query: DailySheetQuery) {
     weeklyOff: items.filter((item) => item.status === 'WEEKLY_OFF').length,
   }
 
-  return { date: query.date, canManage, summary, employees: items }
+  return { date: query.date, canManage, canChangeMarked: canChange, summary, employees: items }
 }
 
 export async function listAttendance(auth: AuthContext, query: AttendanceListQuery) {
@@ -353,6 +384,14 @@ export async function getAttendanceCalendar(auth: AuthContext, query: CalendarQu
   )
   const recordByKey = new Map(records.map((record) => [`${record.employee_id}|${record.attendance_date}`, record]))
   const single = employees.length === 1 ? employees[0] : undefined
+  const pendingByDate = single
+    ? new Map(
+        (await repository.listPendingChangeRequests([single.employee_id], query.from, query.to)).map((request) => [
+          request.attendance_date,
+          request,
+        ]),
+      )
+    : new Map<IsoDate, repository.PendingChangeRequestRow>()
 
   const days = datesBetween(query.from, query.to).map((date) => {
     const counts: CalendarDayCounts = {
@@ -407,8 +446,15 @@ export async function getAttendanceCalendar(auth: AuthContext, query: CalendarQu
                   source: record.source,
                   fromLeaveRequest: record.leave_request_id !== null,
                   isLocked: record.locked_by_payroll_run_id !== null,
+                  isMarked: isMarked(record),
                 }
               : null,
+            pendingChange: (() => {
+              const pending = pendingByDate.get(date)
+              return pending
+                ? { id: pending.id, requestedStatus: pending.requested_status, reason: pending.reason }
+                : null
+            })(),
           }
         : {}),
     }
@@ -419,6 +465,8 @@ export async function getAttendanceCalendar(auth: AuthContext, query: CalendarQu
     to: query.to,
     // The server still checks the employee is within the viewer's manage scope on save.
     canEdit: auth.hasAny(PERMISSIONS.ATTENDANCE_MANAGE_ALL, PERMISSIONS.ATTENDANCE_MANAGE_TEAM),
+    // Without this a day already marked can only be asked to change.
+    canChangeMarked: canChangeMarked(auth),
     employees: employees.map((employee) => ({
       id: employee.employee_id,
       employeeCode: employee.employee_code,
@@ -443,7 +491,7 @@ export async function getAttendanceHistory(auth: AuthContext, attendanceId: stri
 // ---------------------------------------------------------------------------
 
 /** Validates the leave type belongs to the organization when leave is marked. */
-async function assertLeaveTypeValid(
+export async function assertLeaveTypeValid(
   organizationId: string,
   leaveTypeId: string | null | undefined,
   db: Queryable,
@@ -457,7 +505,7 @@ async function assertLeaveTypeValid(
   if (!row) throw ApiError.badRequest('The selected leave type does not exist')
 }
 
-async function assertEmployedOn(employeeId: string, date: IsoDate, db: Queryable): Promise<void> {
+export async function assertEmployedOn(employeeId: string, date: IsoDate, db: Queryable): Promise<void> {
   const row = await queryOne<{ joining_date: IsoDate; exit_date: IsoDate | null }>(
     db,
     'SELECT joining_date, exit_date FROM employees WHERE id = $1',
@@ -481,6 +529,7 @@ export async function markAttendance(auth: AuthContext, input: MarkAttendanceInp
     await assertLeaveTypeValid(auth.organizationId, input.leaveTypeId, tx)
 
     const existing = await assertNotPayrollLocked(input.employeeId, input.attendanceDate, tx)
+    assertMayChange(auth, existing)
 
     const row = await repository.upsertAttendance(
       {
@@ -557,6 +606,7 @@ export async function updateAttendance(
         'This attendance date is part of a locked payroll run and can no longer be edited. Raise a payroll adjustment instead.',
       )
     }
+    assertMayChange(auth, existing)
     await assertLeaveTypeValid(auth.organizationId, input.leaveTypeId, tx)
 
     const row = await repository.upsertAttendance(
@@ -650,6 +700,9 @@ export async function bulkMarkAttendance(
 
   if (entries.length === 0) throw ApiError.badRequest('No employees were supplied')
 
+  const canChange = canChangeMarked(auth)
+  const written: string[] = []
+
   const result = await withTransaction(async (tx: TxClient) => {
     const skipped: { employeeId: string; reason: string }[] = []
     let saved = 0
@@ -663,6 +716,12 @@ export async function bulkMarkAttendance(
         const existing = await repository.findAttendanceForDate(entry.employeeId, input.attendanceDate, tx)
         if (existing?.locked_by_payroll_run_id) {
           skipped.push({ employeeId: entry.employeeId, reason: 'Date is locked by a payroll run' })
+          continue
+        }
+        if (existing && isMarked(existing) && !canChange) {
+          // Re-sending a day exactly as it is marked changes nothing and is not worth reporting.
+          const same = existing.status === entry.status && (existing.leave_type_id ?? null) === (entry.leaveTypeId ?? null)
+          if (!same) skipped.push({ employeeId: entry.employeeId, reason: ALREADY_MARKED_MESSAGE })
           continue
         }
 
@@ -696,6 +755,7 @@ export async function bulkMarkAttendance(
         )
 
         saved += 1
+        written.push(entry.employeeId)
       } catch (error) {
         if (error instanceof ApiError && error.statusCode < 500) {
           skipped.push({ employeeId: entry.employeeId, reason: error.message })
@@ -720,11 +780,7 @@ export async function bulkMarkAttendance(
   })
 
   // Only the employees this batch actually wrote; a skipped row changed nothing.
-  const skippedIds = new Set(result.skipped.map((entry) => entry.employeeId))
-  await checkAbsenceStreaks(
-    auth.organizationId,
-    entries.map((entry) => entry.employeeId).filter((id) => !skippedIds.has(id)),
-  )
+  await checkAbsenceStreaks(auth.organizationId, written)
   return result
 }
 

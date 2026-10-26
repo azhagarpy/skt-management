@@ -586,7 +586,9 @@ export function presentEmployeeAssignment(row: repository.EmployeeAssignmentRow)
     employmentStatus: row.employment_status,
     departmentId: row.department_id,
     departmentName: row.department_name,
+    designationId: row.designation_id,
     designationName: row.designation_name,
+    employeeTypeId: row.employee_type_id,
     /** The assignment in force on the date asked about; null when there is none. */
     assignment: row.assignment_id
       ? {

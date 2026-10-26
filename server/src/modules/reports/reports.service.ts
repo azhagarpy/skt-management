@@ -51,6 +51,8 @@ export const reportFilterSchema = z.object({
   fromMonth: z.string().regex(MONTH_PATTERN, 'Choose a month as YYYY-MM').optional(),
   toMonth: z.string().regex(MONTH_PATTERN, 'Choose a month as YYYY-MM').optional(),
   departmentId: idListParam.optional(),
+  designationId: idListParam.optional(),
+  employeeTypeId: idListParam.optional(),
   supervisorId: z.string().uuid().optional(),
   employeeId: z.string().uuid().optional(),
   locationId: z.string().uuid().optional(),
@@ -94,6 +96,8 @@ export type ExportQuery = z.infer<typeof exportQuerySchema>
 // each report's own date columns via DATE_COLUMN_BY_REPORT below.
 const FILTER_SQL: Partial<Record<FilterKey, (paramIndex: number) => string>> = {
   departmentId: (index) => `e.department_id = ANY($${index}::uuid[])`,
+  designationId: (index) => `e.designation_id = ANY($${index}::uuid[])`,
+  employeeTypeId: (index) => `e.employee_type_id = ANY($${index}::uuid[])`,
   supervisorId: (index) => `e.supervisor_id = $${index}`,
   employeeId: (index) => `e.id = $${index}`,
   locationId: (index) => `e.location_id = $${index}`,

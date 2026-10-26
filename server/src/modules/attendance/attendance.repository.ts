@@ -52,6 +52,8 @@ export interface DailySheetRow {
   shift_name: string | null
   remarks: string | null
   locked_by_payroll_run_id: string | null
+  source: string | null
+  pending_change_request_id: string | null
 }
 
 /**
@@ -64,7 +66,7 @@ export interface DailySheetRow {
 export async function dailySheet(
   scope: ScopeClause,
   date: IsoDate,
-  filters: { departmentId?: string[]; supervisorId?: string; locationId?: string; search?: string; status?: string; unmarkedOnly?: boolean },
+  filters: { departmentId?: string[]; designationId?: string[]; employeeTypeId?: string[]; supervisorId?: string; locationId?: string; search?: string; status?: string; unmarkedOnly?: boolean },
   db: Queryable = pool,
 ): Promise<DailySheetRow[]> {
   const params: unknown[] = [...scope.params]
@@ -83,6 +85,8 @@ export async function dailySheet(
   ]
 
   if (filters.departmentId?.length) conditions.push(`e.department_id = ANY($${push(filters.departmentId)}::uuid[])`)
+  if (filters.designationId?.length) conditions.push(`e.designation_id = ANY($${push(filters.designationId)}::uuid[])`)
+  if (filters.employeeTypeId?.length) conditions.push(`e.employee_type_id = ANY($${push(filters.employeeTypeId)}::uuid[])`)
   if (filters.supervisorId) conditions.push(`e.supervisor_id = $${push(filters.supervisorId)}`)
   if (filters.locationId) conditions.push(`e.location_id = $${push(filters.locationId)}`)
   if (filters.search) {
@@ -116,9 +120,13 @@ export async function dailySheet(
             sh.code AS shift_code,
             sh.name AS shift_name,
             a.remarks,
-            a.locked_by_payroll_run_id
+            a.locked_by_payroll_run_id,
+            a.source::text AS source,
+            cr.id AS pending_change_request_id
        FROM employees e
        LEFT JOIN attendance a ON a.employee_id = e.id AND a.attendance_date = $${dateIndex}
+       LEFT JOIN attendance_change_requests cr
+              ON cr.employee_id = e.id AND cr.attendance_date = $${dateIndex} AND cr.status = 'PENDING'
        LEFT JOIN departments  d ON d.id = e.department_id
        LEFT JOIN designations g ON g.id = e.designation_id
        LEFT JOIN employees    s ON s.id = e.supervisor_id
@@ -153,7 +161,7 @@ export async function calendarEmployees(
   scope: ScopeClause,
   from: IsoDate,
   to: IsoDate,
-  filters: { departmentId?: string[]; supervisorId?: string; employeeId?: string; search?: string },
+  filters: { departmentId?: string[]; designationId?: string[]; employeeTypeId?: string[]; supervisorId?: string; employeeId?: string; search?: string },
   db: Queryable = pool,
 ): Promise<CalendarEmployeeRow[]> {
   const params: unknown[] = [...scope.params]
@@ -169,6 +177,8 @@ export async function calendarEmployees(
     `e.employment_status <> 'INACTIVE'`,
   ]
   if (filters.departmentId?.length) conditions.push(`e.department_id = ANY($${push(filters.departmentId)}::uuid[])`)
+  if (filters.designationId?.length) conditions.push(`e.designation_id = ANY($${push(filters.designationId)}::uuid[])`)
+  if (filters.employeeTypeId?.length) conditions.push(`e.employee_type_id = ANY($${push(filters.employeeTypeId)}::uuid[])`)
   if (filters.supervisorId) conditions.push(`e.supervisor_id = $${push(filters.supervisorId)}`)
   if (filters.employeeId) conditions.push(`e.id = $${push(filters.employeeId)}`)
   if (filters.search) {
@@ -206,7 +216,7 @@ export async function calendarEmployees(
 
 export async function listAttendance(
   scope: ScopeClause,
-  filters: { from: IsoDate; to: IsoDate; employeeId?: string; departmentId?: string[]; supervisorId?: string; status?: string },
+  filters: { from: IsoDate; to: IsoDate; employeeId?: string; departmentId?: string[]; designationId?: string[]; employeeTypeId?: string[]; supervisorId?: string; status?: string },
   db: Queryable = pool,
 ): Promise<AttendanceWithEmployeeRow[]> {
   const params: unknown[] = [...scope.params]
@@ -219,6 +229,8 @@ export async function listAttendance(
 
   if (filters.employeeId) conditions.push(`a.employee_id = $${push(filters.employeeId)}`)
   if (filters.departmentId?.length) conditions.push(`e.department_id = ANY($${push(filters.departmentId)}::uuid[])`)
+  if (filters.designationId?.length) conditions.push(`e.designation_id = ANY($${push(filters.designationId)}::uuid[])`)
+  if (filters.employeeTypeId?.length) conditions.push(`e.employee_type_id = ANY($${push(filters.employeeTypeId)}::uuid[])`)
   if (filters.supervisorId) conditions.push(`e.supervisor_id = $${push(filters.supervisorId)}`)
   if (filters.status) conditions.push(`a.status = $${push(filters.status)}`)
 
@@ -668,4 +680,158 @@ export async function findAttendanceForLeaveRequest(
     'SELECT * FROM attendance WHERE leave_request_id = $1 ORDER BY attendance_date',
     [leaveRequestId],
   )
+}
+
+export interface PendingChangeRequestRow {
+  id: string
+  employee_id: string
+  attendance_date: IsoDate
+  requested_status: string
+  reason: string
+}
+
+/** The open change requests for a set of employees over a window. */
+export async function listPendingChangeRequests(
+  employeeIds: string[],
+  from: IsoDate,
+  to: IsoDate,
+  db: Queryable = pool,
+): Promise<PendingChangeRequestRow[]> {
+  if (employeeIds.length === 0) return []
+  return queryRows<PendingChangeRequestRow>(
+    db,
+    `SELECT id, employee_id, attendance_date, requested_status::text AS requested_status, reason
+       FROM attendance_change_requests
+      WHERE employee_id = ANY($1::uuid[]) AND attendance_date BETWEEN $2 AND $3 AND status = 'PENDING'`,
+    [employeeIds, from, to],
+  )
+}
+
+export interface ChangeRequestRow {
+  id: string
+  organization_id: string
+  employee_id: string
+  employee_code: string
+  first_name: string
+  last_name: string | null
+  department_name: string | null
+  attendance_date: IsoDate
+  current_status: string | null
+  /** What the day is now, which can differ from `current_status` once the day has moved on. */
+  live_status: string | null
+  requested_status: string
+  requested_leave_type_id: string | null
+  requested_leave_type_name: string | null
+  reason: string
+  status: string
+  requested_by: string | null
+  requested_by_name: string | null
+  reviewed_by_name: string | null
+  reviewed_at: Date | null
+  review_note: string | null
+  created_at: Date
+}
+
+const CHANGE_REQUEST_SELECT = `
+  SELECT r.id, r.organization_id, r.employee_id, e.employee_code, e.first_name, e.last_name,
+         d.name AS department_name, r.attendance_date, r.current_status::text AS current_status,
+         a.status::text AS live_status, r.requested_status::text AS requested_status,
+         r.requested_leave_type_id, lt.name AS requested_leave_type_name, r.reason, r.status::text AS status,
+         r.requested_by, ru.full_name AS requested_by_name, vu.full_name AS reviewed_by_name,
+         r.reviewed_at, r.review_note, r.created_at
+    FROM attendance_change_requests r
+    JOIN employees e ON e.id = r.employee_id
+    LEFT JOIN departments d ON d.id = e.department_id
+    LEFT JOIN leave_types lt ON lt.id = r.requested_leave_type_id
+    LEFT JOIN users ru ON ru.id = r.requested_by
+    LEFT JOIN users vu ON vu.id = r.reviewed_by
+    LEFT JOIN attendance a ON a.employee_id = r.employee_id AND a.attendance_date = r.attendance_date`
+
+/** Change requests for the employees in scope, open ones first, newest first within each. */
+export async function listChangeRequests(
+  scope: ScopeClause,
+  filters: { status?: string },
+  db: Queryable = pool,
+): Promise<ChangeRequestRow[]> {
+  const params: unknown[] = [...scope.params]
+  const conditions = [`(${scope.sql})`]
+  if (filters.status) {
+    params.push(filters.status)
+    conditions.push(`r.status = $${params.length}`)
+  }
+  return queryRows<ChangeRequestRow>(
+    db,
+    `${CHANGE_REQUEST_SELECT}
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY (r.status = 'PENDING') DESC, r.created_at DESC
+      LIMIT 500`,
+    params,
+  )
+}
+
+export async function findChangeRequest(
+  id: string,
+  organizationId: string,
+  db: Queryable = pool,
+  forUpdate = false,
+): Promise<ChangeRequestRow | null> {
+  if (forUpdate) {
+    // Locks the request row alone; the joined rows are only read.
+    await db.query('SELECT id FROM attendance_change_requests WHERE id = $1 FOR UPDATE', [id])
+  }
+  return queryOne<ChangeRequestRow>(db, `${CHANGE_REQUEST_SELECT} WHERE r.id = $1 AND r.organization_id = $2`, [
+    id,
+    organizationId,
+  ])
+}
+
+export async function insertChangeRequest(
+  values: {
+    organizationId: string
+    employeeId: string
+    attendanceDate: IsoDate
+    currentStatus: string
+    requestedStatus: string
+    requestedLeaveTypeId: string | null
+    reason: string
+    requestedBy: string
+  },
+  db: Queryable = pool,
+): Promise<string> {
+  const row = await queryOne<{ id: string }>(
+    db,
+    `INSERT INTO attendance_change_requests
+       (organization_id, employee_id, attendance_date, current_status, requested_status, requested_leave_type_id,
+        reason, requested_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+     RETURNING id`,
+    [
+      values.organizationId,
+      values.employeeId,
+      values.attendanceDate,
+      values.currentStatus,
+      values.requestedStatus,
+      values.requestedLeaveTypeId,
+      values.reason,
+      values.requestedBy,
+    ],
+  )
+  return (row as { id: string }).id
+}
+
+/** Closes an open request; returns false when it was no longer open. */
+export async function closeChangeRequest(
+  id: string,
+  status: 'APPROVED' | 'REJECTED' | 'CANCELLED',
+  reviewedBy: string | null,
+  note: string | null,
+  db: Queryable = pool,
+): Promise<boolean> {
+  const result = await db.query(
+    `UPDATE attendance_change_requests
+        SET status = $2, reviewed_by = $3, reviewed_at = now(), review_note = $4
+      WHERE id = $1 AND status = 'PENDING'`,
+    [id, status, reviewedBy, note],
+  )
+  return (result.rowCount ?? 0) > 0
 }

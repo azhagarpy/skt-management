@@ -20,7 +20,7 @@ import {
   StatusBadge,
 } from '../../components/ui'
 import { DataTable, type Column } from '../../components/tables/DataTable'
-import { DepartmentMultiSelector, idsParam } from '../../components/forms/selectors'
+import { DepartmentMultiSelector, SectionMultiSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
 import type { PayrollItem, PayrollRun } from '../../types/api'
 
 /**
@@ -42,6 +42,8 @@ export default function PaymentsPage() {
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [departmentIds, setDepartmentIds] = useState<string[]>([])
+  const [sectionIds, setSectionIds] = useState<string[]>([])
+  const [supplyTypeIds, setSupplyTypeIds] = useState<string[]>([])
   const [paymentStatus, setPaymentStatus] = useState('')
   // Selected items and what each still owes, so the total covers items on every page.
   const [selected, setSelected] = useState<Map<string, number>>(new Map())
@@ -64,6 +66,8 @@ export default function PaymentsPage() {
   const listFilters = {
     search: search || undefined,
     departmentId: idsParam(departmentIds),
+    designationId: idsParam(sectionIds),
+    employeeTypeId: idsParam(supplyTypeIds),
     paymentStatus: paymentStatus || undefined,
   }
   const filters = { page, pageSize: 25, ...listFilters }
@@ -256,6 +260,12 @@ export default function PaymentsPage() {
 
               <Field label="Department" htmlFor="payment-department">
                 <DepartmentMultiSelector id="payment-department" value={departmentIds} onChange={setDepartmentIds} />
+              </Field>
+              <Field label="Section" htmlFor="payment-section">
+                <SectionMultiSelector id="payment-section" value={sectionIds} onChange={setSectionIds} />
+              </Field>
+              <Field label="Supply type" htmlFor="payment-supply-type">
+                <SupplyTypeMultiSelector id="payment-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />
               </Field>
 
               <Field label="Status" htmlFor="payment-status">
