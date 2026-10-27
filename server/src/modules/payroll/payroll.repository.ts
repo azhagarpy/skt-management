@@ -80,6 +80,8 @@ export interface PayrollItemRow {
   payment_status: PaymentStatus
   remarks: string | null
   calculation_snapshot: Record<string, unknown>
+  /** Which structure paid which days; empty on items calculated before it was recorded. */
+  structure_parts: PayrollItemStructurePart[]
   // Summed from the item's components; only the run's item list selects these.
   pf_employee?: string
   pf_employer_epf?: string
@@ -90,6 +92,20 @@ export interface PayrollItemRow {
   run_status?: PayrollRunStatus
   run_year?: number
   run_month?: number
+  run_period_start?: string
+  run_period_end?: string
+}
+
+/** One part of a payroll period paid by one salary structure, as stored on the item. */
+export interface PayrollItemStructurePart {
+  from: string
+  to: string
+  structureId: string | null
+  structureName: string | null
+  salaryBasis: 'MONTHLY' | 'DAILY'
+  days: number
+  paidDays: number
+  earnings: string
 }
 
 export interface PayrollItemComponentRow {
@@ -390,10 +406,12 @@ export async function insertItem(values: Record<string, unknown>, db: Queryable)
        weekly_off_days, unmarked_days, paid_days, payable_days_basis,
        gross_earnings, total_overtime, total_deductions, employer_contributions,
        pf_wage, pf_wage_ceiling, esi_wage, net_salary,
-       paid_amount, pending_amount, payment_status, remarks, calculation_snapshot, total_credits, paid_off_days
+       paid_amount, pending_amount, payment_status, remarks, calculation_snapshot, total_credits, paid_off_days,
+       structure_parts
      ) VALUES (
        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-       $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38::jsonb, $39, $40
+       $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38::jsonb, $39, $40,
+       $41::jsonb
      ) RETURNING *`,
     [
       values.organization_id,
@@ -436,6 +454,7 @@ export async function insertItem(values: Record<string, unknown>, db: Queryable)
       JSON.stringify(values.calculation_snapshot ?? {}),
       values.total_credits ?? '0',
       values.paid_off_days ?? 0,
+      JSON.stringify(values.structure_parts ?? []),
     ],
   )
   return row as PayrollItemRow
@@ -606,7 +625,8 @@ export async function findItem(
 ): Promise<PayrollItemRow | null> {
   return queryOne<PayrollItemRow>(
     db,
-    `SELECT i.*, r.status AS run_status, r.year AS run_year, r.month AS run_month
+    `SELECT i.*, r.status AS run_status, r.year AS run_year, r.month AS run_month,
+            r.period_start AS run_period_start, r.period_end AS run_period_end
        FROM payroll_items i
        JOIN payroll_runs r ON r.id = i.payroll_run_id
       WHERE i.id = $1 AND i.organization_id = $2`,
@@ -654,7 +674,8 @@ export async function listItemsForEmployee(
 
   return queryRows<PayrollItemRow>(
     db,
-    `SELECT i.*, r.status AS run_status, r.year AS run_year, r.month AS run_month
+    `SELECT i.*, r.status AS run_status, r.year AS run_year, r.month AS run_month,
+            r.period_start AS run_period_start, r.period_end AS run_period_end
        FROM payroll_items i
        JOIN payroll_runs r ON r.id = i.payroll_run_id
       WHERE ${clause}

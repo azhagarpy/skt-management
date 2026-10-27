@@ -500,6 +500,30 @@ export async function findAssignmentsForDate(
 }
 
 /**
+ * Each employee's active assignments in force on any day from `from` to `to`,
+ * oldest first: the structures a payroll period is paid by, more than one when
+ * the salary changed inside it.
+ */
+export async function findAssignmentsOverlapping(
+  employeeIds: string[],
+  from: IsoDate,
+  to: IsoDate,
+  db: Queryable = pool,
+): Promise<SalaryAssignmentRow[]> {
+  if (employeeIds.length === 0) return []
+  return queryRows<SalaryAssignmentRow>(
+    db,
+    `${ASSIGNMENT_SELECT}
+      WHERE a.employee_id = ANY($1::uuid[])
+        AND a.status = 'ACTIVE'
+        AND a.effective_from <= $3
+        AND (a.effective_to IS NULL OR a.effective_to >= $2)
+      ORDER BY a.employee_id, a.effective_from`,
+    [employeeIds, from, to],
+  )
+}
+
+/**
  * Each employee's active assignments, oldest first: their salary timeline.
  * `forUpdate` locks the rows, so two changes to one employee's timeline wait
  * for each other instead of both planning against the same rows.

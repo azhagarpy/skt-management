@@ -7,7 +7,7 @@ import {
   roundHalfUp,
   type Minor,
 } from '../../utils/money.js'
-import { addDays, formatDayMonthYear, type IsoDate } from '../../utils/dates.js'
+import { addDays, datesBetween, formatDayMonthYear, type IsoDate } from '../../utils/dates.js'
 
 /**
  * The payroll calculation engine.
@@ -170,6 +170,23 @@ export interface StatutoryInput {
 }
 
 /**
+ * The salary structure for part of a payroll period. When the employee's salary
+ * assignment changes inside the period - another structure, or another amount,
+ * from the 5th of a 21st-to-20th cycle - the period is split at the change: each
+ * part's days are paid by that part's structure, at the same daily rate the
+ * whole period uses, and the parts are added up (see `structurePartsOf`).
+ */
+export interface StructurePartInput {
+  /** The part's first day; it runs until the next part starts, or the period ends. */
+  from: IsoDate
+  structureId: string | null
+  structureName: string | null
+  salaryBasis: 'MONTHLY' | 'DAILY'
+  components: ComponentInput[]
+  overrideTotalMinor: Minor | null
+}
+
+/**
  * PF settings for part of a payroll period. When a structure's PF rates or
  * ceiling change inside the period, the period is split at the change: each
  * part's wages are capped at that part's own ceiling and charged that part's
@@ -219,6 +236,14 @@ export interface CalculatorInput {
    * proportionally so the breakdown still adds up.
    */
   overrideTotalMinor: Minor | null
+  /**
+   * The structures by part of the period, when the salary assignment changes
+   * inside it. Absent or empty: `components`, `overrideTotalMinor` and
+   * `employee.salaryBasis` cover the whole period. Either way those three are
+   * the structure in force on the period's last day, which values an hour of
+   * overtime and decides ESI eligibility.
+   */
+  structureParts?: StructurePartInput[]
   /** Null when no tax is to be deducted from this employee this month. */
   tax: TaxInput | null
   /** Set only in a leaver's final month, when P.Tax is to be deducted on exit. */
@@ -295,9 +320,26 @@ export interface AttendanceSummary {
   payableDaysBasis: number
 }
 
+/** One part of the period paid by one salary structure, and what that structure paid for it. */
+export interface StructurePart {
+  from: IsoDate
+  to: IsoDate
+  structureId: string | null
+  structureName: string | null
+  salaryBasis: 'MONTHLY' | 'DAILY'
+  /** The days of the part the employee was employed. */
+  days: number
+  /** The paid days among them, counted as the period's paid days are. */
+  paidDays: number
+  /** The structure's earnings for the part, holiday work pay not included. */
+  earningsMinor: Minor
+}
+
 export interface CalculatorOutput {
   employeeId: string
   attendance: AttendanceSummary
+  /** How the structure earnings were made up; one part unless the salary assignment changed mid-period. */
+  structureParts: StructurePart[]
   components: ComponentResult[]
   grossEarningsMinor: Minor
   totalDeductionsMinor: Minor
@@ -677,6 +719,52 @@ export function resolveFullAmounts(
   }))
 }
 
+/** A part of the period under one salary structure: its days, and its components resolved. */
+interface ResolvedPart {
+  from: IsoDate
+  to: IsoDate
+  structure: StructurePartInput
+  resolved: ResolvedComponent[]
+  days: DayInput[]
+}
+
+/**
+ * The period split by salary structure: the latest part starting by its first
+ * day - extended back to it - and every one starting after that, up to its last
+ * day. Each runs until the next starts, so together they cover the period.
+ * Without `structureParts`, the one structure covers it all.
+ */
+function structurePartsOf(input: CalculatorInput): ResolvedPart[] {
+  const whole: StructurePartInput = {
+    from: input.period.start,
+    structureId: null,
+    structureName: null,
+    salaryBasis: input.employee.salaryBasis,
+    components: input.components,
+    overrideTotalMinor: input.overrideTotalMinor,
+  }
+  const given = [...(input.structureParts ?? [])].sort((a, b) => a.from.localeCompare(b.from))
+  const firstIndex = Math.max(
+    0,
+    given.reduce((found, part, index) => (part.from <= input.period.start ? index : found), -1),
+  )
+  const inPeriod = given.slice(firstIndex).filter((part) => part.from <= input.period.end)
+  const parts = inPeriod.length > 0 ? inPeriod : [whole]
+
+  return parts.map((structure, index) => {
+    const next = parts[index + 1]
+    const from = index === 0 ? input.period.start : structure.from
+    const to = next ? addDays(next.from, -1) : input.period.end
+    return {
+      from,
+      to,
+      structure,
+      resolved: applyOverride(resolveComponents(structure.components), structure.overrideTotalMinor),
+      days: parts.length === 1 ? input.days : input.days.filter((day) => day.date >= from && day.date <= to),
+    }
+  })
+}
+
 // ---------------------------------------------------------------------------
 // Statutory contributions
 // ---------------------------------------------------------------------------
@@ -865,14 +953,15 @@ export interface PfPart {
  * mid-period (e.g. 15,000 up to 16 Sep and 25,000 from 17 Sep: the wages up to
  * 16 Sep count up to 15,000, those from 17 Sep up to 25,000). A holiday's work
  * pay belongs to the part the holiday falls in. Every part but the last is
- * worked out from its own days; the last takes what is left of the period's
- * total, so the parts always add up to it to the paisa (and an amount paid
- * regardless of attendance lands there).
+ * worked out from its own days (`wageForDays`); the last takes what is left of
+ * the period's total, so the parts always add up to it to the paisa (and an
+ * amount paid regardless of attendance lands there). Neighbouring periods with
+ * the same PF settings - differing only in ESI, or two structures' identical PF -
+ * are one part, capped once.
  */
 function pfWageParts(
   input: CalculatorInput,
-  resolved: ResolvedComponent[],
-  payableDaysBasis: number,
+  wageForDays: (days: DayInput[]) => Minor,
   statutoryWageMinor: Minor,
 ): PfPart[] {
   const given: PfSegmentInput[] =
@@ -893,7 +982,19 @@ function pfWageParts(
     0,
     given.reduce((found, segment, index) => (segment.from <= input.period.start ? index : found), -1),
   )
-  const segments = given.slice(firstIndex).filter((segment) => segment.from <= input.period.end)
+  const segments = given
+    .slice(firstIndex)
+    .filter((segment) => segment.from <= input.period.end)
+    .filter((segment, index, all) => {
+      const previous = all[index - 1]
+      return (
+        !previous ||
+        previous.employeeRate !== segment.employeeRate ||
+        previous.employerRate !== segment.employerRate ||
+        previous.wageLimitMinor !== segment.wageLimitMinor ||
+        previous.epsRate !== segment.epsRate
+      )
+    })
 
   let allocatedMinor = 0
   return segments.map((segment, index) => {
@@ -905,13 +1006,7 @@ function pfWageParts(
       0,
       isLast
         ? statutoryWageMinor - allocatedMinor
-        : statutoryWageForDaysMinor(
-            input.days.filter((day) => day.date >= from && day.date <= to),
-            resolved,
-            input.employee.salaryBasis,
-            payableDaysBasis,
-            input.policy,
-          ),
+        : wageForDays(input.days.filter((day) => day.date >= from && day.date <= to)),
     )
     allocatedMinor += wageMinor
     return {
@@ -957,12 +1052,27 @@ export function calculatePayrollItem(input: CalculatorInput): CalculatorOutput {
     warnings.push('The employee was not employed during any part of this payroll period.')
   }
 
-  const resolved = applyOverride(resolveComponents(input.components), input.overrideTotalMinor)
+  // The period by salary structure: one part, unless the assignment changed
+  // inside it. The structure in force on the last day values an hour of
+  // overtime and decides ESI eligibility.
+  const parts = structurePartsOf(input)
+  const latest = parts[parts.length - 1] as ResolvedPart
+  const resolved = latest.resolved
+  const salaryBasis = latest.structure.salaryBasis
+  const split = parts.length > 1
+  const periodLength = datesBetween(input.period.start, input.period.end).length
 
   // ------------------------------------------------------------------
-  // Structure components, prorated by attendance.
+  // Structure components, prorated by attendance - part by part when the
+  // structure changed mid-period. Each part pays its own days at the whole
+  // period's daily rate (a monthly amount over the period's payable days
+  // basis), so two structures of the same amount pay what one would. A
+  // component in both is one payslip line, the parts added up, named as the
+  // latest structure names it.
   // ------------------------------------------------------------------
   const components: ComponentResult[] = []
+  const structureLines = new Map<string, ComponentResult>()
+  const structureParts: StructurePart[] = []
   let grossEarningsMinor = 0
   let structureDeductionsMinor = 0
   let employerContributionsMinor = 0
@@ -970,54 +1080,89 @@ export function calculatePayrollItem(input: CalculatorInput): CalculatorOutput {
   // pay (added below) - adjustments never count toward it.
   let structureGrossMinor = 0
   let holidayWorkMinor = 0
-  let basicMinor = 0
 
-  for (const entry of resolved) {
-    const component = entry.input
-    let amountMinor: Minor
-    // A holiday is paid without the components left out of holiday pay (SKT's
-    // Special Allowance): they are paid only for the days worked or on leave.
-    // A worked holiday is a day worked, so it keeps them.
-    const componentPaidDays = component.holidayExtraPay
-      ? attendance.paidDays
-      : roundDays(attendance.paidDays - attendance.paidHolidayDays)
+  for (const part of parts) {
+    const summary = split ? summariseAttendance(part.days, input.policy) : attendance
+    // An amount paid regardless of attendance belongs to the whole period, so
+    // each part pays its share of it by length.
+    const partLength = datesBetween(part.from, part.to).length
+    const share = (amountMinor: Minor): Minor => (split ? prorateMinor(amountMinor, partLength, periodLength) : amountMinor)
+    let partEarningsMinor = 0
 
-    if (input.employee.salaryBasis === 'DAILY') {
-      // A daily structure holds per-day amounts: rate x paid days (plan section 22).
-      amountMinor = component.prorate
-        ? multiplyMinor(entry.fullAmountMinor, componentPaidDays)
-        : entry.fullAmountMinor
-    } else if (component.prorate) {
-      amountMinor = prorateMinor(entry.fullAmountMinor, componentPaidDays, attendance.payableDaysBasis)
-    } else {
-      amountMinor = entry.fullAmountMinor
+    for (const entry of part.resolved) {
+      const component = entry.input
+      let amountMinor: Minor
+      // The entitlement before attendance: the whole of it with one part; with
+      // several, what the part would pay with every one of its days paid.
+      let fullAmountMinor = entry.fullAmountMinor
+      // A holiday is paid without the components left out of holiday pay (SKT's
+      // Special Allowance): they are paid only for the days worked or on leave.
+      // A worked holiday is a day worked, so it keeps them.
+      const componentPaidDays = component.holidayExtraPay
+        ? summary.paidDays
+        : roundDays(summary.paidDays - summary.paidHolidayDays)
+
+      if (!component.prorate) {
+        amountMinor = share(entry.fullAmountMinor)
+        fullAmountMinor = amountMinor
+      } else if (part.structure.salaryBasis === 'DAILY') {
+        // A daily structure holds per-day amounts: rate x paid days (plan section 22).
+        amountMinor = multiplyMinor(entry.fullAmountMinor, componentPaidDays)
+        if (split) fullAmountMinor = multiplyMinor(entry.fullAmountMinor, summary.payableDaysBasis)
+      } else {
+        amountMinor = prorateMinor(entry.fullAmountMinor, componentPaidDays, attendance.payableDaysBasis)
+        if (split) fullAmountMinor = prorateMinor(entry.fullAmountMinor, summary.payableDaysBasis, attendance.payableDaysBasis)
+      }
+
+      const line = structureLines.get(component.code)
+      const named = {
+        name: component.name,
+        componentType: component.componentType,
+        calculationType: component.calculationType,
+        percentage: component.calculationType === 'PERCENTAGE' ? component.percentage : null,
+        taxable: component.taxable,
+        displayOrder: component.displayOrder,
+      }
+      if (line) {
+        Object.assign(line, named, {
+          amountMinor: line.amountMinor + amountMinor,
+          fullAmountMinor: line.fullAmountMinor + fullAmountMinor,
+        })
+      } else {
+        structureLines.set(component.code, {
+          code: component.code,
+          ...named,
+          source: 'SALARY_STRUCTURE',
+          fullAmountMinor,
+          amountMinor,
+          referenceId: null,
+          notes: null,
+        })
+      }
+
+      if (component.componentType === 'EARNING') {
+        grossEarningsMinor += amountMinor
+        structureGrossMinor += amountMinor
+        partEarningsMinor += amountMinor
+      } else if (component.componentType === 'DEDUCTION') {
+        structureDeductionsMinor += amountMinor
+      } else {
+        employerContributionsMinor += amountMinor
+      }
     }
 
-    components.push({
-      code: component.code,
-      name: component.name,
-      componentType: component.componentType,
-      calculationType: component.calculationType,
-      source: 'SALARY_STRUCTURE',
-      fullAmountMinor: entry.fullAmountMinor,
-      amountMinor,
-      percentage: component.calculationType === 'PERCENTAGE' ? component.percentage : null,
-      taxable: component.taxable,
-      displayOrder: component.displayOrder,
-      referenceId: null,
-      notes: null,
+    structureParts.push({
+      from: part.from,
+      to: part.to,
+      structureId: part.structure.structureId,
+      structureName: part.structure.structureName,
+      salaryBasis: part.structure.salaryBasis,
+      days: summary.calendarDays,
+      paidDays: summary.paidDays,
+      earningsMinor: partEarningsMinor,
     })
-
-    if (component.componentType === 'EARNING') {
-      grossEarningsMinor += amountMinor
-      structureGrossMinor += amountMinor
-      if (component.code === 'BASIC') basicMinor += amountMinor
-    } else if (component.componentType === 'DEDUCTION') {
-      structureDeductionsMinor += amountMinor
-    } else {
-      employerContributionsMinor += amountMinor
-    }
   }
+  components.push(...structureLines.values())
 
   // ------------------------------------------------------------------
   // Bonuses and PL Wages are not part of salary: each is paid separately and
@@ -1031,7 +1176,7 @@ export function calculatePayrollItem(input: CalculatorInput): CalculatorOutput {
   // pay after the deductions, like Other Credits: it is not part of gross or the
   // statutory wage, so no PF, ESI or other deduction is taken from it.
   // ------------------------------------------------------------------
-  const dayRateMinor = daySalaryMinor(resolved, input.employee.salaryBasis, attendance.payableDaysBasis)
+  const dayRateMinor = daySalaryMinor(resolved, salaryBasis, attendance.payableDaysBasis)
 
   let overtimeAmountMinor = 0
   let unpaidOvertimeHours = 0
@@ -1081,18 +1226,21 @@ export function calculatePayrollItem(input: CalculatorInput): CalculatorOutput {
   // holiday worked for half a day earns half of that: its worked half is paid
   // through the paid days, and the extra pay is half a day more.
   // A component switched out of holiday extra pay (e.g. a special allowance
-  // paid for the month's days only) is left out of that extra day.
+  // paid for the month's days only) is left out of that extra day. A holiday
+  // is paid by the structure of the part it falls in.
   // ------------------------------------------------------------------
   const holidaysWorked = input.days.filter(isHolidayWorked)
   const holidayWorkedDays = holidayWorkedDaysIn(input.days)
   if (holidayWorkedDays > 0) {
-    holidayWorkMinor = earningsForDaysMinor(
-      resolved,
-      input.employee.salaryBasis,
-      holidayWorkedDays,
-      attendance.payableDaysBasis,
-      (component) => component.holidayExtraPay,
-    )
+    for (const part of parts) {
+      holidayWorkMinor += earningsForDaysMinor(
+        part.resolved,
+        part.structure.salaryBasis,
+        holidayWorkedDaysIn(part.days),
+        attendance.payableDaysBasis,
+        (component) => component.holidayExtraPay,
+      )
+    }
     if (holidayWorkMinor > 0) {
       grossEarningsMinor += holidayWorkMinor
       components.push({
@@ -1144,7 +1292,21 @@ export function calculatePayrollItem(input: CalculatorInput): CalculatorOutput {
   let esiWageMinor = 0
 
   if (input.pf.applicable && statutoryWageMinor > 0) {
-    pfParts = pfWageParts(input, resolved, attendance.payableDaysBasis, statutoryWageMinor)
+    // A part's wage is valued day by day through the structure each day fell under.
+    const wageForDays = (days: DayInput[]): Minor =>
+      parts.reduce(
+        (total, part) =>
+          total +
+          statutoryWageForDaysMinor(
+            split ? days.filter((day) => day.date >= part.from && day.date <= part.to) : days,
+            part.resolved,
+            part.structure.salaryBasis,
+            attendance.payableDaysBasis,
+            input.policy,
+          ),
+        0,
+      )
+    pfParts = pfWageParts(input, wageForDays, statutoryWageMinor)
     const lastPart = pfParts[pfParts.length - 1] as PfPart
     pfWageCeilingMinor = lastPart.wageLimitMinor
     pfWageMinor = pfParts.reduce((total, part) => total + part.pfWageMinor, 0)
@@ -1236,7 +1398,7 @@ export function calculatePayrollItem(input: CalculatorInput): CalculatorOutput {
     input.esi.applicable &&
     structureGrossMinor > 0 &&
     (input.esi.wageLimitMinor <= 0 ||
-      esiEligibilityWage(resolved, input.employee.salaryBasis) <= input.esi.wageLimitMinor)
+      esiEligibilityWage(resolved, salaryBasis) <= input.esi.wageLimitMinor)
   ) {
     esiWageMinor =
       input.esi.wageLimitMinor > 0 ? minMinor(statutoryWageMinor, input.esi.wageLimitMinor) : statutoryWageMinor
@@ -1410,6 +1572,7 @@ export function calculatePayrollItem(input: CalculatorInput): CalculatorOutput {
   return {
     employeeId: input.employee.id,
     attendance,
+    structureParts,
     components,
     grossEarningsMinor,
     totalDeductionsMinor,

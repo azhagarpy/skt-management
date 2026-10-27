@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Paperclip, Plus, Undo2 } from 'lucide-react'
+import { CalendarDays, Paperclip, Plus, Undo2 } from 'lucide-react'
 import { download, get, post, upload } from '../../lib/api'
 import { formatCurrency, formatDate, formatDays, humanise, todayIso } from '../../lib/format'
 import { useAuth } from '../../app/providers/AuthProvider'
@@ -23,6 +23,8 @@ import {
   Textarea,
 } from '../../components/ui'
 import type { PaymentLedger, PaymentTransaction, PayrollItemDetail } from '../../types/api'
+import { StructurePartsList } from './StructureParts'
+import { attendanceCalendarPath } from '../attendance/calendar-link'
 
 /**
  * One employee's payroll for one month: the frozen snapshot, plus the payment
@@ -30,6 +32,7 @@ import type { PaymentLedger, PaymentTransaction, PayrollItemDetail } from '../..
  */
 export default function PayrollItemPage() {
   const { id } = useParams<{ id: string }>()
+  const navigate = useNavigate()
   const toast = useToast()
   const queryClient = useQueryClient()
   const { can, user } = useAuth()
@@ -120,6 +123,11 @@ export default function PayrollItemPage() {
   // A supervisor records payments for their team, never for their own salary.
   const canManagePayments =
     can('payment.manage') || (can('payment.manage.team') && item.employeeId !== user?.employeeId)
+  // The attendance behind these days, over the run's own dates.
+  const attendancePath =
+    (can('attendance.view.all') || can('attendance.view.team')) && item.runPeriodStart && item.runPeriodEnd
+      ? attendanceCalendarPath(item.employeeId, item.runPeriodStart, item.runPeriodEnd)
+      : null
 
   return (
     <div className="page">
@@ -132,11 +140,18 @@ export default function PayrollItemPage() {
         title={item.employeeName}
         description={`${item.employeeCode}${item.departmentName ? ` · ${item.departmentName}` : ''} · ${humanise(item.salaryBasis)} paid`}
         actions={
-          canManagePayments && remaining > 0 ? (
-            <Button icon={<Plus size={15} />} onClick={() => setPaying(true)}>
-              Record payment
-            </Button>
-          ) : null
+          <>
+            {attendancePath ? (
+              <Button variant="secondary" icon={<CalendarDays size={15} />} onClick={() => navigate(attendancePath)}>
+                Attendance
+              </Button>
+            ) : null}
+            {canManagePayments && remaining > 0 ? (
+              <Button icon={<Plus size={15} />} onClick={() => setPaying(true)}>
+                Record payment
+              </Button>
+            ) : null}
+          </>
         }
       />
 
@@ -180,17 +195,26 @@ export default function PayrollItemPage() {
           sublabel={`${formatDays(item.attendance.paidLeaveDays)} paid · ${formatDays(item.attendance.unpaidLeaveDays)} unpaid`}
           tone="warning"
         />
+        <StatTile label="Holidays" value={formatDays(item.attendance.holidayDays)} tone="accent" />
         <StatTile
-          label="Non-working"
-          value={formatDays(item.attendance.holidayDays + item.attendance.weeklyOffDays + item.attendance.paidOffDays)}
-          sublabel={`${formatDays(item.attendance.holidayDays)} holidays · ${formatDays(item.attendance.weeklyOffDays)} weekly offs${
-            item.attendance.paidOffDays > 0 ? ` · ${formatDays(item.attendance.paidOffDays)} paid offs (paid)` : ''
-          }`}
+          label="Weekly offs"
+          value={formatDays(item.attendance.weeklyOffDays)}
+          sublabel={item.attendance.paidOffDays > 0 ? `${formatDays(item.attendance.paidOffDays)} paid offs (paid)` : undefined}
           tone="neutral"
         />
       </div>
 
-      <Card title="Salary breakdown" description={item.salaryStructureName ? `Structure: ${item.salaryStructureName}` : undefined}>
+      <Card
+        title="Salary breakdown"
+        description={
+          item.structureParts.length > 1
+            ? `Paid by ${item.structureParts.length} salary structures`
+            : item.salaryStructureName
+              ? `Structure: ${item.salaryStructureName}`
+              : undefined
+        }
+      >
+        <StructurePartsList item={item} />
         <div className="breakdown">
           <div>
             <p className="stat-label">Earnings</p>

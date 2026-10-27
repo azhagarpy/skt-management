@@ -183,7 +183,8 @@ function StructuresTab({ canManage }: { canManage: boolean }) {
       const payload = {
         name: form.name,
         code: form.code.toUpperCase(),
-        description: null,
+        // Not on the form: an edit keeps the description it has.
+        description: editing?.description ?? null,
         salaryBasis: form.salaryBasis,
         currencyCode: 'INR',
         isActive: form.isActive,

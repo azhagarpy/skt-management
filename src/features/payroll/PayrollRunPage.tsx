@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BadgeCheck, Calculator, CalendarRange, Download, FileText, Lock, LockOpen, MessageCircle, Send, Trash2, Wallet } from 'lucide-react'
 import { del, download, downloadPost, get, getWithMeta, patch, post } from '../../lib/api'
@@ -27,6 +27,8 @@ import { DataTable, type Column } from '../../components/tables/DataTable'
 import { DepartmentMultiSelector, SectionMultiSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
 import type { PayrollItem, PayrollRun } from '../../types/api'
 import { StatutoryPaymentsCard } from './StatutoryPaymentsCard'
+import { StructureDaysCell } from './StructureParts'
+import { attendanceCalendarPath } from '../attendance/calendar-link'
 
 interface CalculationResult {
   run: PayrollRun
@@ -216,6 +218,8 @@ export default function PayrollRunPage() {
   const run = runQuery.data
   if (!run) return null
 
+  const canOpenAttendance = can('attendance.view.all') || can('attendance.view.team')
+
   const canBulkDownload =
     (can('payslip.view.all') || can('payslip.view.team')) && (run.status === 'APPROVED' || run.status === 'LOCKED')
 
@@ -277,12 +281,32 @@ export default function PayrollRunPage() {
       key: 'days',
       header: 'Paid days',
       align: 'right',
-      render: (row) => (
-        <span>
-          {formatDays(row.attendance.paidDays)}
-          <span className="subtle"> / {formatDays(row.attendance.payableDaysBasis)}</span>
-        </span>
-      ),
+      // The days behind the count: the employee's attendance calendar over this run's dates.
+      render: (row) => {
+        const count = (
+          <>
+            {formatDays(row.attendance.paidDays)}
+            <span className="subtle"> / {formatDays(row.attendance.payableDaysBasis)}</span>
+          </>
+        )
+        return canOpenAttendance ? (
+          <Link
+            to={attendanceCalendarPath(row.employeeId, run.periodStart, run.periodEnd)}
+            onClick={(event) => event.stopPropagation()}
+            title={`Open ${row.employeeName}'s attendance for ${formatDate(run.periodStart)} to ${formatDate(run.periodEnd)}`}
+          >
+            {count}
+          </Link>
+        ) : (
+          <span>{count}</span>
+        )
+      },
+    },
+    {
+      key: 'structure',
+      header: 'Salary structure',
+      hideOnMobile: true,
+      render: (row) => <StructureDaysCell item={row} />,
     },
     { key: 'gross', header: 'Gross', align: 'right', hideOnMobile: true, render: (row) => formatCurrency(row.grossEarnings) },
     // Deductions are split so PF and ESI can be checked against the returns:

@@ -2800,6 +2800,8 @@ button.att-day:focus-visible {
   font-size: 0.875rem;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
+  /* "21 Sep" on a pay cycle's first day stays on one line. */
+  white-space: nowrap;
 }
 
 .att-day.is-future .att-daynum,

@@ -274,6 +274,8 @@ export function IdentitySection({ employeeId, editable }: { employeeId: string; 
       </Card>
 
       <IdentityEditModal
+        // A fresh form each time a section opens, so it starts from what is on file.
+        key={editing ?? 'closed'}
         employeeId={employeeId}
         section={editing}
         profile={data}
@@ -287,6 +289,49 @@ export function IdentitySection({ employeeId, editable }: { employeeId: string; 
   )
 }
 
+type Section = 'PAN' | 'AADHAAR' | 'BANK' | 'PF' | 'ESI'
+
+/**
+ * What a section's form starts from: the details already on file, so a field
+ * left alone is saved as it was rather than cleared. Each save replaces the
+ * whole section. The PAN, Aadhaar and account numbers arrive masked, so those
+ * three are always typed in again.
+ */
+function initialValues(section: Section | null, profile: IdentityProfile): Record<string, string> {
+  switch (section) {
+    case 'PAN':
+      return { panNumber: '', panName: profile.pan?.panName ?? '' }
+    case 'AADHAAR':
+      return { aadhaarNumber: '', aadhaarName: profile.aadhaar?.aadhaarName ?? '' }
+    case 'BANK':
+      return {
+        accountHolderName: profile.bankAccount?.accountHolderName ?? '',
+        bankName: profile.bankAccount?.bankName ?? '',
+        accountNumber: '',
+        confirmAccountNumber: '',
+        ifscCode: profile.bankAccount?.ifscCode ?? '',
+        branchName: profile.bankAccount?.branchName ?? '',
+        accountType: profile.bankAccount?.accountType ?? 'SAVINGS',
+      }
+    case 'PF':
+      return {
+        pfApplicable: profile.pf?.pfApplicable === false ? 'false' : 'true',
+        uanNumber: profile.pf?.uanNumber ?? '',
+        pfMemberId: profile.pf?.pfMemberId ?? '',
+        pfName: profile.pf?.pfName ?? '',
+        pensionApplicable: profile.pf?.pensionApplicable === false ? 'false' : 'true',
+      }
+    case 'ESI':
+      return {
+        esiApplicable: profile.esi?.esiApplicable ? 'true' : 'false',
+        esiNumber: profile.esi?.esiNumber ?? '',
+        esiName: profile.esi?.esiName ?? '',
+      }
+    default:
+      return {}
+  }
+}
+
 /** One modal, five shapes: each section posts to its own endpoint. */
 function IdentityEditModal({
   employeeId,
@@ -296,13 +341,13 @@ function IdentityEditModal({
   onSaved,
 }: {
   employeeId: string
-  section: null | 'PAN' | 'AADHAAR' | 'BANK' | 'PF' | 'ESI'
+  section: Section | null
   profile: IdentityProfile
   onClose: () => void
   onSaved: () => void
 }) {
   const toast = useToast()
-  const [values, setValues] = useState<Record<string, string>>({})
+  const [values, setValues] = useState<Record<string, string>>(() => initialValues(section, profile))
   const [saving, setSaving] = useState(false)
 
   const set = (key: string, value: string): void => setValues((current) => ({ ...current, [key]: value }))
@@ -338,16 +383,20 @@ function IdentityEditModal({
           pfMemberId: values.pfMemberId || null,
           pfName: values.pfName || null,
           pensionApplicable: values.pensionApplicable !== 'false',
+          // Not on the form; sent back as they are so the save does not clear them.
+          employeeContributionPercent: profile.pf?.employeeContributionPercent ?? null,
+          employerContributionPercent: profile.pf?.employerContributionPercent ?? null,
         })
       } else if (section === 'ESI') {
         await put(`/employees/${employeeId}/esi`, {
           esiApplicable: values.esiApplicable === 'true',
           esiNumber: values.esiNumber || null,
           esiName: values.esiName || null,
+          employeeContributionPercent: profile.esi?.employeeContributionPercent ?? null,
+          employerContributionPercent: profile.esi?.employerContributionPercent ?? null,
         })
       }
       toast.success('Saved', 'The details will need to be verified again.')
-      setValues({})
       onSaved()
     } catch (error) {
       toast.error('Could not save', error instanceof Error ? error.message : undefined)
@@ -389,7 +438,7 @@ function IdentityEditModal({
             <Field label="PAN number" htmlFor="panNumber" required hint="Format: ABCDE1234F">
               <Input
                 id="panNumber"
-                defaultValue=""
+                value={values.panNumber ?? ''}
                 maxLength={10}
                 style={{ textTransform: 'uppercase' }}
                 onChange={(event) => set('panNumber', event.target.value.toUpperCase())}
@@ -398,7 +447,7 @@ function IdentityEditModal({
             <Field label="Name as printed on the PAN" htmlFor="panName" required>
               <Input
                 id="panName"
-                defaultValue={profile.pan?.panName ?? ''}
+                value={values.panName ?? ''}
                 onChange={(event) => set('panName', event.target.value)}
               />
             </Field>
@@ -410,6 +459,7 @@ function IdentityEditModal({
             <Field label="Aadhaar number" htmlFor="aadhaarNumber" required hint="12 digits">
               <Input
                 id="aadhaarNumber"
+                value={values.aadhaarNumber ?? ''}
                 inputMode="numeric"
                 maxLength={14}
                 onChange={(event) => set('aadhaarNumber', event.target.value)}
@@ -418,7 +468,7 @@ function IdentityEditModal({
             <Field label="Name as printed on the Aadhaar" htmlFor="aadhaarName" required>
               <Input
                 id="aadhaarName"
-                defaultValue={profile.aadhaar?.aadhaarName ?? ''}
+                value={values.aadhaarName ?? ''}
                 onChange={(event) => set('aadhaarName', event.target.value)}
               />
             </Field>
@@ -430,23 +480,29 @@ function IdentityEditModal({
             <Field label="Account holder name" htmlFor="accountHolderName" required>
               <Input
                 id="accountHolderName"
-                defaultValue={profile.bankAccount?.accountHolderName ?? ''}
+                value={values.accountHolderName ?? ''}
                 onChange={(event) => set('accountHolderName', event.target.value)}
               />
             </Field>
             <Field label="Bank name" htmlFor="bankName" required>
               <Input
                 id="bankName"
-                defaultValue={profile.bankAccount?.bankName ?? ''}
+                value={values.bankName ?? ''}
                 onChange={(event) => set('bankName', event.target.value)}
               />
             </Field>
             <Field label="Account number" htmlFor="accountNumber" required>
-              <Input id="accountNumber" inputMode="numeric" onChange={(event) => set('accountNumber', event.target.value)} />
+              <Input
+                id="accountNumber"
+                value={values.accountNumber ?? ''}
+                inputMode="numeric"
+                onChange={(event) => set('accountNumber', event.target.value)}
+              />
             </Field>
             <Field label="Confirm account number" htmlFor="confirmAccountNumber" required>
               <Input
                 id="confirmAccountNumber"
+                value={values.confirmAccountNumber ?? ''}
                 inputMode="numeric"
                 onChange={(event) => set('confirmAccountNumber', event.target.value)}
               />
@@ -454,8 +510,8 @@ function IdentityEditModal({
             <Field label="IFSC code" htmlFor="ifscCode" required hint="Format: HDFC0001234">
               <Input
                 id="ifscCode"
+                value={values.ifscCode ?? ''}
                 maxLength={11}
-                defaultValue={profile.bankAccount?.ifscCode ?? ''}
                 style={{ textTransform: 'uppercase' }}
                 onChange={(event) => set('ifscCode', event.target.value.toUpperCase())}
               />
@@ -463,14 +519,14 @@ function IdentityEditModal({
             <Field label="Branch" htmlFor="branchName">
               <Input
                 id="branchName"
-                defaultValue={profile.bankAccount?.branchName ?? ''}
+                value={values.branchName ?? ''}
                 onChange={(event) => set('branchName', event.target.value)}
               />
             </Field>
             <Field label="Account type" htmlFor="accountType">
               <Select
                 id="accountType"
-                defaultValue={profile.bankAccount?.accountType ?? 'SAVINGS'}
+                value={values.accountType ?? ''}
                 onChange={(event) => set('accountType', event.target.value)}
               >
                 <option value="SAVINGS">Savings</option>
@@ -486,7 +542,7 @@ function IdentityEditModal({
             <Field label="PF applicable" htmlFor="pfApplicable">
               <Select
                 id="pfApplicable"
-                defaultValue={profile.pf?.pfApplicable === false ? 'false' : 'true'}
+                value={values.pfApplicable ?? ''}
                 onChange={(event) => set('pfApplicable', event.target.value)}
               >
                 <option value="true">Yes</option>
@@ -496,23 +552,23 @@ function IdentityEditModal({
             <Field label="UAN" htmlFor="uanNumber" hint="12 digits">
               <Input
                 id="uanNumber"
+                value={values.uanNumber ?? ''}
                 inputMode="numeric"
                 maxLength={12}
-                defaultValue={profile.pf?.uanNumber ?? ''}
                 onChange={(event) => set('uanNumber', event.target.value)}
               />
             </Field>
             <Field label="PF member ID" htmlFor="pfMemberId">
               <Input
                 id="pfMemberId"
-                defaultValue={profile.pf?.pfMemberId ?? ''}
+                value={values.pfMemberId ?? ''}
                 onChange={(event) => set('pfMemberId', event.target.value)}
               />
             </Field>
             <Field label="Name (as per PF)" htmlFor="pfName">
               <Input
                 id="pfName"
-                defaultValue={profile.pf?.pfName ?? ''}
+                value={values.pfName ?? ''}
                 onChange={(event) => set('pfName', event.target.value)}
               />
             </Field>
@@ -523,7 +579,7 @@ function IdentityEditModal({
             >
               <Select
                 id="pensionApplicable"
-                defaultValue={profile.pf?.pensionApplicable === false ? 'false' : 'true'}
+                value={values.pensionApplicable ?? ''}
                 onChange={(event) => set('pensionApplicable', event.target.value)}
               >
                 <option value="true">Yes</option>
@@ -538,7 +594,7 @@ function IdentityEditModal({
             <Field label="ESI applicable" htmlFor="esiApplicable">
               <Select
                 id="esiApplicable"
-                defaultValue={profile.esi?.esiApplicable ? 'true' : 'false'}
+                value={values.esiApplicable ?? ''}
                 onChange={(event) => set('esiApplicable', event.target.value)}
               >
                 <option value="true">Yes</option>
@@ -548,15 +604,15 @@ function IdentityEditModal({
             <Field label="ESI number" htmlFor="esiNumber">
               <Input
                 id="esiNumber"
+                value={values.esiNumber ?? ''}
                 inputMode="numeric"
-                defaultValue={profile.esi?.esiNumber ?? ''}
                 onChange={(event) => set('esiNumber', event.target.value)}
               />
             </Field>
             <Field label="Name (as per ESI)" htmlFor="esiName" hint="Only alphabets and spaces">
               <Input
                 id="esiName"
-                defaultValue={profile.esi?.esiName ?? ''}
+                value={values.esiName ?? ''}
                 onChange={(event) => set('esiName', event.target.value)}
               />
             </Field>

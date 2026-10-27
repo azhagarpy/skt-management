@@ -130,9 +130,7 @@ export default function UsersPage() {
 
   const permissionMutation = useMutation({
     mutationFn: () =>
-      put(`/users/${permissionsFor?.id}/permissions`, {
-        overrides: Object.entries(draftOverrides).map(([code, granted]) => ({ code, granted })),
-      }),
+      put(`/users/${permissionsFor?.id}/permissions`, { overrides: overridesToSave() }),
     onSuccess: async () => {
       toast.success('Permissions updated')
       setPermissionsFor(null)
@@ -242,15 +240,23 @@ export default function UsersPage() {
 
   const isRoleDefault = (code: string): boolean => permissionState?.roleDefaults.includes(code) ?? false
 
+  // The draft holds what was ticked or unticked here, even back to the role
+  // default: that is how saving knows to drop an override already on file.
   const toggle = (code: string): void => {
     const next = !isEffective(code)
-    setDraftOverrides((current) => {
-      const updated = { ...current }
-      // Matching the role default means the override can be dropped entirely.
-      if (next === isRoleDefault(code)) delete updated[code]
-      else updated[code] = next
-      return updated
-    })
+    setDraftOverrides((current) => ({ ...current, [code]: next }))
+  }
+
+  /**
+   * Saving replaces the user's whole set of overrides, so it is the ones on
+   * file with this edit's changes on top - not the changes alone, which would
+   * drop every override left untouched. One matching the role default changes
+   * nothing and is not kept.
+   */
+  const overridesToSave = (): { code: string; granted: boolean }[] => {
+    const merged = new Map((permissionState?.overrides ?? []).map((entry) => [entry.code, entry.granted]))
+    for (const [code, granted] of Object.entries(draftOverrides)) merged.set(code, granted)
+    return [...merged].filter(([code, granted]) => granted !== isRoleDefault(code)).map(([code, granted]) => ({ code, granted }))
   }
 
   return (
@@ -428,7 +434,11 @@ export default function UsersPage() {
             >
               Cancel
             </Button>
-            <Button loading={permissionMutation.isPending} onClick={() => permissionMutation.mutate()}>
+            <Button
+              loading={permissionMutation.isPending}
+              disabled={!permissionState}
+              onClick={() => permissionMutation.mutate()}
+            >
               Save permissions
             </Button>
           </>

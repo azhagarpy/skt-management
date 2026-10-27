@@ -10,7 +10,9 @@ import type { AttendanceCalendar, AttendanceCalendarDay, AttendanceStatus, Calen
 import { RequestChangeModal } from './AttendanceChangeRequests'
 
 /**
- * The attendance calendar: a month or a week at a glance.
+ * The attendance calendar: a month, a pay cycle or a week at a glance. The pay
+ * cycle is the payroll's 21st-to-20th month: the October cycle runs from 21
+ * September to 20 October.
  *
  * For a team, each day shows its attendance rate and a bar of how the team
  * split between present, absent, leave and days off; clicking a day lists who.
@@ -23,7 +25,7 @@ import { RequestChangeModal } from './AttendanceChangeRequests'
  * names needs no further round trips.
  */
 
-type Mode = 'month' | 'week'
+type Mode = 'month' | 'cycle' | 'week'
 type CalendarEmployee = AttendanceCalendar['employees'][number]
 type Counts = AttendanceCalendarDay['counts']
 type CountKey = keyof Omit<Counts, 'employed'>
@@ -53,6 +55,15 @@ const META = new Map(STATUSES.map((entry) => [entry.status, entry]))
 const EDITABLE: AttendanceStatus[] = ['PRESENT', 'ABSENT', 'HALF_DAY_LEAVE', 'ON_LEAVE', 'HOLIDAY', 'WEEKLY_OFF']
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
+/** The payroll's cutoff: a pay cycle runs from the day after it in one month to it in the next. */
+const PAY_CYCLE_CUTOFF_DAY = 20
+
+const MODE_LABELS: Record<Mode, { name: string; unit: string }> = {
+  month: { name: 'Month', unit: 'month' },
+  cycle: { name: 'Pay cycle', unit: 'pay cycle' },
+  week: { name: 'Week', unit: 'week' },
+}
+
 // ---------------------------------------------------------------------------
 // Dates (ISO strings, UTC arithmetic so time zones never shift a day)
 // ---------------------------------------------------------------------------
@@ -72,11 +83,27 @@ function weekdayIndex(iso: string): number {
   return (toUtc(iso).getUTCDay() + 6) % 7
 }
 
+/** The same day of the month `months` away, at most the 28th so it always exists. */
+function addMonths(iso: string, months: number): string {
+  const date = toUtc(`${iso.slice(0, 8)}${String(Math.min(Number(iso.slice(8, 10)), 28)).padStart(2, '0')}`)
+  date.setUTCMonth(date.getUTCMonth() + months)
+  return date.toISOString().slice(0, 10)
+}
+
+/** The pay cycle a day falls in: the 21st of one month to the 20th of the next. */
+function cycleFor(iso: string): { from: string; to: string } {
+  const day = Number(iso.slice(8, 10))
+  // The 21st onward belongs to the next month's cycle.
+  const end = `${(day > PAY_CYCLE_CUTOFF_DAY ? addMonths(iso, 1) : iso).slice(0, 8)}${PAY_CYCLE_CUTOFF_DAY}`
+  return { from: addDays(addMonths(end, -1), 1), to: end }
+}
+
 function rangeFor(mode: Mode, anchor: string): { from: string; to: string } {
   if (mode === 'week') {
     const from = addDays(anchor, -weekdayIndex(anchor))
     return { from, to: addDays(from, 6) }
   }
+  if (mode === 'cycle') return cycleFor(anchor)
   const year = Number(anchor.slice(0, 4))
   const month = Number(anchor.slice(5, 7))
   const last = new Date(Date.UTC(year, month, 0)).getUTCDate()
@@ -85,6 +112,7 @@ function rangeFor(mode: Mode, anchor: string): { from: string; to: string } {
 
 function shiftAnchor(mode: Mode, anchor: string, direction: 1 | -1): string {
   if (mode === 'week') return addDays(anchor, 7 * direction)
+  if (mode === 'cycle') return addMonths(cycleFor(anchor).to, direction)
   const date = toUtc(`${anchor.slice(0, 7)}-01`)
   date.setUTCMonth(date.getUTCMonth() + direction)
   return date.toISOString().slice(0, 10)
@@ -98,11 +126,25 @@ function longDate(iso: string): string {
   return `${WEEKDAYS[weekdayIndex(iso)]} ${shortDate(iso)} ${iso.slice(0, 4)}`
 }
 
-function periodLabel(mode: Mode, from: string, to: string): string {
-  if (mode === 'month') return `${MONTH_NAMES[Number(from.slice(5, 7)) - 1]} ${from.slice(0, 4)}`
+function rangeLabel(from: string, to: string): string {
   return from.slice(0, 4) === to.slice(0, 4)
     ? `${shortDate(from)} – ${shortDate(to)} ${to.slice(0, 4)}`
     : `${shortDate(from)} ${from.slice(0, 4)} – ${shortDate(to)} ${to.slice(0, 4)}`
+}
+
+function periodLabel(mode: Mode, from: string, to: string): string {
+  if (mode === 'month') return `${MONTH_NAMES[Number(from.slice(5, 7)) - 1]} ${from.slice(0, 4)}`
+  // A pay cycle is named for the month it ends in, as its payroll run is.
+  if (mode === 'cycle') return `${MONTH_NAMES[Number(to.slice(5, 7)) - 1]} ${to.slice(0, 4)} payroll`
+  return rangeLabel(from, to)
+}
+
+/**
+ * A day's number on a month grid, with its month when the grid spans two - on
+ * its first day and on the 1st - so a pay cycle reads 21 Sep … 1 Oct … 20.
+ */
+function dayNumber(date: string, index: number, spansMonths: boolean): string {
+  return spansMonths && (index === 0 || date.endsWith('-01')) ? shortDate(date) : String(Number(date.slice(8, 10)))
 }
 
 // ---------------------------------------------------------------------------
@@ -240,7 +282,8 @@ function SummaryStrip({ totals, unit }: { totals: Counts; unit: string }) {
       <Kpi status="ABSENT" value={totals.absent} label="Absent" />
       <Kpi status="HALF_DAY_LEAVE" value={totals.halfDay} label="Half day" />
       <Kpi status="ON_LEAVE" value={totals.onLeave} label="Leave" />
-      <Kpi status="HOLIDAY" value={totals.holiday + totals.weeklyOff} label="Holiday / off" />
+      <Kpi status="HOLIDAY" value={totals.holiday} label="Holiday" />
+      <Kpi status="WEEKLY_OFF" value={totals.weeklyOff} label="Weekly off" />
       {totals.unmarked > 0 ? <Kpi status="UNMARKED" value={totals.unmarked} label="Not marked" /> : null}
       <p className="att-kpi-unit">{unit}</p>
     </div>
@@ -274,6 +317,7 @@ function TeamMonthGrid({
   onOpenDay: (date: string) => void
 }) {
   const leading = days[0] ? weekdayIndex(days[0].date) : 0
+  const spansMonths = (days[0]?.date.slice(0, 7) ?? '') !== (days[days.length - 1]?.date.slice(0, 7) ?? '')
   return (
     <div className="att-month" role="grid">
       {WEEKDAYS.map((label) => (
@@ -284,7 +328,7 @@ function TeamMonthGrid({
       {Array.from({ length: leading }, (_, index) => (
         <div key={`blank-${index}`} className="att-day att-day-blank" aria-hidden />
       ))}
-      {days.map((day) => {
+      {days.map((day, index) => {
         const isFuture = day.date > today
         const counts = countsFor(day, isFuture)
         const marked = hasMarks(counts)
@@ -303,7 +347,7 @@ function TeamMonthGrid({
             aria-label={dayAriaLabel(day, counts)}
           >
             <span className="att-day-top">
-              <span className="att-daynum">{Number(day.date.slice(8, 10))}</span>
+              <span className="att-daynum">{dayNumber(day.date, index, spansMonths)}</span>
               {day.date === today ? <span className="att-today-tag">Today</span> : null}
               <RateBadge counts={counts} />
             </span>
@@ -423,6 +467,7 @@ function PersonDay({
   variant,
   leaveTypeName,
   onEdit,
+  label: dayLabel,
 }: {
   day: AttendanceCalendarDay
   today: string
@@ -430,6 +475,8 @@ function PersonDay({
   variant: 'month' | 'week'
   leaveTypeName: string | null
   onEdit: (date: string) => void
+  /** The month grid's label for the day; the day of the month when not given. */
+  label?: string
 }) {
   const status = day.statuses[0] ?? null
   const isFuture = day.date > today
@@ -459,7 +506,7 @@ function PersonDay({
             <span className="att-week-date">{shortDate(day.date)}</span>
           </span>
         ) : (
-          <span className="att-daynum">{Number(day.date.slice(8, 10))}</span>
+          <span className="att-daynum">{dayLabel ?? Number(day.date.slice(8, 10))}</span>
         )}
         <span className="att-day-icons">
           {record?.isLocked ? <Lock size={12} aria-label="Locked by payroll" /> : null}
@@ -504,6 +551,7 @@ function PersonMonth({
   onEdit: (date: string) => void
 }) {
   const leading = days[0] ? weekdayIndex(days[0].date) : 0
+  const spansMonths = (days[0]?.date.slice(0, 7) ?? '') !== (days[days.length - 1]?.date.slice(0, 7) ?? '')
   return (
     <div className="att-month" role="grid">
       {WEEKDAYS.map((label) => (
@@ -514,12 +562,13 @@ function PersonMonth({
       {Array.from({ length: leading }, (_, index) => (
         <div key={`blank-${index}`} className="att-day att-day-blank" aria-hidden />
       ))}
-      {days.map((day) => (
+      {days.map((day, index) => (
         <PersonDay
           key={day.date}
           day={day}
           today={today}
           canEdit={canEdit}
+          label={dayNumber(day.date, index, spansMonths)}
           variant="month"
           leaveTypeName={day.record?.leaveTypeId ? (leaveTypeNames.get(day.record.leaveTypeId) ?? null) : null}
           onEdit={onEdit}
@@ -860,15 +909,31 @@ function DayDetailModal({
 
 export function AttendanceCalendarView({
   initialEmployeeId,
+  initialRange,
   onOpenSheet,
 }: {
   initialEmployeeId?: string
+  /**
+   * Open on these dates in the pay cycle view - a payroll run's period, which
+   * can differ from the standard 21st to 20th. Moving to another period leaves
+   * them for the standard cycles.
+   */
+  initialRange?: { from: string; to: string }
   /** Offered from a day's list when the viewer can mark attendance. */
   onOpenSheet?: (date: string) => void
 }) {
   const today = todayIso()
-  const [mode, setMode] = useState<Mode>('month')
-  const [anchor, setAnchor] = useState(today)
+  const [mode, setModeState] = useState<Mode>(initialRange ? 'cycle' : 'month')
+  const [anchor, setAnchorState] = useState(initialRange?.to ?? today)
+  const [customRange, setCustomRange] = useState(initialRange ?? null)
+  const setMode = (next: Mode): void => {
+    setCustomRange(null)
+    setModeState(next)
+  }
+  const setAnchor = (next: string): void => {
+    setCustomRange(null)
+    setAnchorState(next)
+  }
   const [departmentIds, setDepartmentIds] = useState<string[]>([])
   const [sectionIds, setSectionIds] = useState<string[]>([])
   const [supplyTypeIds, setSupplyTypeIds] = useState<string[]>([])
@@ -878,7 +943,7 @@ export function AttendanceCalendarView({
   const [editDate, setEditDate] = useState<string | null>(null)
   const { data: leaveTypes } = useLeaveTypes()
 
-  const { from, to } = rangeFor(mode, anchor)
+  const { from, to } = customRange ?? rangeFor(mode, anchor)
   const params = {
     from,
     to,
@@ -932,7 +997,7 @@ export function AttendanceCalendarView({
                 : `${data.employees.length} employees`
               : 'Loading'}
             {' · '}
-            {mode === 'month' ? 'Month view' : 'Week view'}
+            {mode === 'cycle' ? `${rangeLabel(from, to)} · Pay cycle view` : `${MODE_LABELS[mode].name} view`}
           </p>
         </div>
 
@@ -941,7 +1006,7 @@ export function AttendanceCalendarView({
             <button
               type="button"
               className="att-nav-button"
-              aria-label={mode === 'month' ? 'Previous month' : 'Previous week'}
+              aria-label={`Previous ${MODE_LABELS[mode].unit}`}
               onClick={() => setAnchor(shiftAnchor(mode, anchor, -1))}
             >
               <ChevronLeft size={16} />
@@ -952,14 +1017,14 @@ export function AttendanceCalendarView({
             <button
               type="button"
               className="att-nav-button"
-              aria-label={mode === 'month' ? 'Next month' : 'Next week'}
+              aria-label={`Next ${MODE_LABELS[mode].unit}`}
               onClick={() => setAnchor(shiftAnchor(mode, anchor, 1))}
             >
               <ChevronRight size={16} />
             </button>
           </div>
           <div className="att-segmented" role="radiogroup" aria-label="Calendar view">
-            {(['month', 'week'] as const).map((value) => (
+            {(['month', 'cycle', 'week'] as const).map((value) => (
               <button
                 key={value}
                 type="button"
@@ -968,7 +1033,7 @@ export function AttendanceCalendarView({
                 className={`att-segment${mode === value ? ' is-active' : ''}`}
                 onClick={() => setMode(value)}
               >
-                {value === 'month' ? 'Month' : 'Week'}
+                {MODE_LABELS[value].name}
               </button>
             ))}
           </div>
@@ -1044,7 +1109,7 @@ export function AttendanceCalendarView({
                       : 'Click a day to mark it. A day already marked can only be changed by an administrator: click it to ask for the change.'}
                   </p>
                 ) : null}
-                {mode === 'month' ? (
+                {mode !== 'week' ? (
                   <PersonMonth days={data.days} today={today} canEdit={data.canEdit} leaveTypeNames={leaveTypeNames} onEdit={setEditDate} />
                 ) : (
                   <PersonWeek days={data.days} today={today} canEdit={data.canEdit} leaveTypeNames={leaveTypeNames} onEdit={setEditDate} />
@@ -1056,7 +1121,7 @@ export function AttendanceCalendarView({
                   Click a day to see who was present, absent or on leave
                   {mode === 'week' ? ', or a name to open that person’s calendar' : ''}.
                 </p>
-                {mode === 'month' ? (
+                {mode !== 'week' ? (
                   <TeamMonthGrid days={data.days} today={today} onOpenDay={setOpenDate} />
                 ) : (
                   <TeamWeekTable calendar={data} today={today} onOpenDay={setOpenDate} onPickEmployee={pickEmployee} />

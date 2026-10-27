@@ -924,6 +924,19 @@ export interface PayrollAttendance {
   payableDaysBasis: number
 }
 
+export interface PayrollStructurePart {
+  from: string
+  to: string
+  structureId: string | null
+  structureName: string | null
+  salaryBasis: SalaryBasis
+  /** Days of the part the employee was employed. */
+  days: number
+  paidDays: number
+  /** The structure's earnings for the part, before holiday work pay. */
+  earnings: number
+}
+
 export interface PayrollItem {
   id: string
   payrollRunId: string
@@ -935,6 +948,12 @@ export interface PayrollItem {
   supervisorName: string | null
   salaryBasis: SalaryBasis
   salaryStructureName: string | null
+  /**
+   * Which salary structure paid which days of the period: two or more parts
+   * when the employee's salary changed inside it, one otherwise, none on an
+   * item calculated before this was recorded.
+   */
+  structureParts: PayrollStructurePart[]
   attendance: PayrollAttendance
   grossEarnings: number
   totalDeductions: number
@@ -957,6 +976,9 @@ export interface PayrollItem {
   runStatus: PayrollRunStatus | null
   runYear: number | null
   runMonth: number | null
+  /** The run's dates; present on an item read on its own or in a payroll history, not on a run's item list. */
+  runPeriodStart?: string | null
+  runPeriodEnd?: string | null
   /** PF/ESI split, present only on a run's item list. */
   contributions?: {
     pfEmployee: number

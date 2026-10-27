@@ -196,4 +196,14 @@ describe('renderPayslipPdf', () => {
     const pdf = await renderPayslipPdf(payslip([component(1, 'EARNING')]))
     expect(pageCount(pdf)).toBe(1)
   })
+
+  it('names the days under each structure when the salary changed mid-period, still on one page', async () => {
+    const data = payslip([component(1, 'EARNING'), component(2, 'EARNING'), component(3, 'DEDUCTION')])
+    data.item.structure_parts = [
+      { from: '2026-07-21', to: '2026-08-04', structureId: 'ss', structureName: 'Semi-Skilled - Daily', salaryBasis: 'DAILY', days: 15, paidDays: 13, earnings: '8450.00' },
+      { from: '2026-08-05', to: '2026-08-20', structureId: 'sk', structureName: 'Skilled - Daily', salaryBasis: 'DAILY', days: 16, paidDays: 13, earnings: '10153.00' },
+    ]
+    const pdf = await renderPayslipPdf(data)
+    expect(pageCount(pdf)).toBe(1)
+  })
 })

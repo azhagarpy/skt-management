@@ -66,6 +66,7 @@ export function LeaveTypesTab() {
         allowHalfDay: values.allowHalfDay,
         excludeWeeklyOff: values.excludeWeeklyOff,
         excludeHolidays: values.excludeHolidays,
+        sandwichHolidays: values.sandwichHolidays,
         requiresAttachment: values.requiresAttachment,
         isActive: values.isActive,
       }

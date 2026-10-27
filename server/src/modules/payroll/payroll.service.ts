@@ -45,7 +45,9 @@ import {
   type CalculatorOutput,
   type ComponentInput,
   type DayInput,
+  type PfSegmentInput,
   type PolicyInput,
+  type StructurePartInput,
 } from './payroll.calculator.js'
 import type {
   CreateRunInput,
@@ -197,6 +199,9 @@ export function presentItem(row: repository.PayrollItemRow) {
     supervisorName: row.supervisor_name,
     salaryBasis: row.salary_basis,
     salaryStructureName: row.salary_structure_name,
+    // Which structure paid which days: more than one part when the salary
+    // changed mid-period, none on items calculated before parts were kept.
+    structureParts: (row.structure_parts ?? []).map((part) => ({ ...part, earnings: Number(part.earnings) })),
     attendance: {
       calendarDays: Number(row.calendar_days),
       workingDays: Number(row.working_days),
@@ -229,6 +234,8 @@ export function presentItem(row: repository.PayrollItemRow) {
     runStatus: row.run_status ?? null,
     runYear: row.run_year ?? null,
     runMonth: row.run_month ?? null,
+    runPeriodStart: row.run_period_start ?? null,
+    runPeriodEnd: row.run_period_end ?? null,
     contributions: presentContributions(row),
   }
 }
@@ -292,6 +299,55 @@ export function toComponentInputs(structure: salaryRepository.SalaryStructureWit
     holidayExtraPay: component.holiday_extra_pay,
     displayOrder: component.display_order,
   }))
+}
+
+/**
+ * The structures paying a period, by part, and the PF settings of each part.
+ *
+ * `assignments` are the employee's assignments in force inside the period,
+ * oldest first, with `structures` index-aligned. Each part starts on its
+ * assignment's first day (the first part on the period's) and runs until the
+ * next. Each part's days take their PF rates and ceiling from that part's own
+ * structure, so its PF periods reaching into the part become PF segments.
+ */
+export function structurePartsForPeriod(
+  periodStart: IsoDate,
+  periodEnd: IsoDate,
+  assignments: salaryRepository.SalaryAssignmentRow[],
+  structures: salaryRepository.SalaryStructureWithComponents[],
+  pensionApplicable: boolean,
+): { structureParts: StructurePartInput[]; pfSegments: PfSegmentInput[] } {
+  const structureParts: StructurePartInput[] = assignments.map((assignment, index) => {
+    const structure = structures[index] as salaryRepository.SalaryStructureWithComponents
+    return {
+      from: index === 0 || assignment.effective_from < periodStart ? periodStart : assignment.effective_from,
+      structureId: structure.id,
+      structureName: structure.name,
+      salaryBasis: structure.salary_basis,
+      components: toComponentInputs(structure),
+      overrideTotalMinor: assignment.override_amount === null ? null : toMinor(assignment.override_amount),
+    }
+  })
+
+  const pfSegments = structureParts.flatMap((part, index) => {
+    const next = structureParts[index + 1]
+    const partEnd = next ? addDays(next.from, -1) : periodEnd
+    const structure = structures[index] as salaryRepository.SalaryStructureWithComponents
+    return withEffectiveTo(structure.statutory_rates)
+      .filter(
+        ({ period, effectiveTo }) =>
+          (period.effective_from ?? '') <= partEnd && (effectiveTo === null || effectiveTo >= part.from),
+      )
+      .map(({ period }) => ({
+        from: period.effective_from !== null && period.effective_from > part.from ? period.effective_from : part.from,
+        employeeRate: Number(period.pf_employee_rate),
+        employerRate: Number(period.pf_employer_rate),
+        wageLimitMinor: toMinor(period.pf_wage_ceiling),
+        epsRate: pensionApplicable ? Number(period.pf_eps_rate) : 0,
+      }))
+  })
+
+  return { structureParts, pfSegments }
 }
 
 // ---------------------------------------------------------------------------
@@ -499,7 +555,7 @@ export async function calculateRun(
           buildCalendarContext(auth.organizationId, contextStart, contextEnd, tx),
           attendanceRepository.listAttendanceForEmployees(employeeIds, contextStart, contextEnd, tx),
           leaveRepository.listApprovedLeaveForPeriod(employeeIds, contextStart, contextEnd, tx),
-          salaryRepository.findAssignmentsForDate(employeeIds, periodEnd, tx),
+          salaryRepository.findAssignmentsOverlapping(employeeIds, periodStart, periodEnd, tx),
           listTaxDeductionsForPeriod(employeeIds, run.year, run.month, tx),
           listLwfForPeriod(employeeIds, run.year, run.month, tx),
           repository.listPendingAdjustments(auth.organizationId, run.year, run.month, employeeIds, tx),
@@ -519,7 +575,11 @@ export async function calculateRun(
       }
 
       // --- Index the loaded data by employee. -------------------------------
-      const assignmentByEmployee = new Map(assignments.map((row) => [row.employee_id, row]))
+      // Oldest first; more than one when the salary changed inside the period.
+      const assignmentsByEmployee = new Map<string, salaryRepository.SalaryAssignmentRow[]>()
+      for (const row of assignments) {
+        assignmentsByEmployee.set(row.employee_id, [...(assignmentsByEmployee.get(row.employee_id) ?? []), row])
+      }
 
       const attendanceByEmployee = new Map<string, Map<IsoDate, attendanceRepository.AttendanceRow>>()
       for (const row of attendanceRows) {
@@ -602,8 +662,11 @@ export async function calculateRun(
       let processed = 0
 
       for (const employee of employees) {
-        const assignment = assignmentByEmployee.get(employee.id)
-        if (!assignment) {
+        // The assignment in force on the period's last day; any earlier one in
+        // the period pays the days before it took over.
+        const periodAssignments = assignmentsByEmployee.get(employee.id) ?? []
+        const assignment = periodAssignments[periodAssignments.length - 1]
+        if (!assignment || (assignment.effective_to !== null && assignment.effective_to < periodEnd)) {
           skipped.push({
             employeeId: employee.id,
             employeeCode: employee.employee_code,
@@ -613,7 +676,8 @@ export async function calculateRun(
         }
 
         const structure = structureCache.get(assignment.salary_structure_id)
-        if (!structure) {
+        const partStructures = periodAssignments.map((row) => structureCache.get(row.salary_structure_id))
+        if (!structure || partStructures.some((partStructure) => !partStructure)) {
           skipped.push({
             employeeId: employee.id,
             employeeCode: employee.employee_code,
@@ -652,6 +716,16 @@ export async function calculateRun(
         const overtime: CalculatorInput['overtime'] =
           employee.overtime_handling === 'PAID_HOURLY' ? (overtimeByEmployee.get(employee.id) ?? []) : []
 
+        // A salary changed inside the period pays each part by its own
+        // structure, and takes each part's PF settings from that structure.
+        const { structureParts, pfSegments } = structurePartsForPeriod(
+          periodStart,
+          periodEnd,
+          periodAssignments,
+          partStructures as salaryRepository.SalaryStructureWithComponents[],
+          employee.pension_applicable !== false,
+        )
+
         const calculatorInput: CalculatorInput = {
           period: { year: run.year, month: run.month, start: periodStart, end: periodEnd },
           employee: {
@@ -663,6 +737,7 @@ export async function calculateRun(
           days,
           components: toComponentInputs(structure),
           overrideTotalMinor: assignment.override_amount === null ? null : toMinor(assignment.override_amount),
+          structureParts,
           overtime,
           tax: taxByEmployee.get(employee.id) ?? null,
           exitTax: exitTaxByEmployee.get(employee.id) ?? null,
@@ -682,21 +757,11 @@ export async function calculateRun(
             epsRate: employee.pension_applicable === false ? 0 : Number(rates.pf_eps_rate),
           },
           // PF settings can change inside the run - a 25,000 ceiling from 17 Sep
-          // in a 21 Aug - 20 Sep run - so every period reaching into it becomes a
-          // part of it: each part's wages are capped at that part's own ceiling
-          // (pfWageParts). ESI takes the period in force on the run's last day.
-          pfSegments: withEffectiveTo(structure.statutory_rates)
-            .filter(
-              ({ period, effectiveTo }) =>
-                (period.effective_from ?? '') <= periodEnd && (effectiveTo === null || effectiveTo >= periodStart),
-            )
-            .map(({ period }) => ({
-              from: period.effective_from !== null && period.effective_from > periodStart ? period.effective_from : periodStart,
-              employeeRate: Number(period.pf_employee_rate),
-              employerRate: Number(period.pf_employer_rate),
-              wageLimitMinor: toMinor(period.pf_wage_ceiling),
-              epsRate: employee.pension_applicable === false ? 0 : Number(period.pf_eps_rate),
-            })),
+          // in a 21 Aug - 20 Sep run, or another structure from the 5th - so every
+          // period reaching into it becomes a part of it: each part's wages are
+          // capped at that part's own ceiling (pfWageParts). ESI takes the period
+          // in force on the run's last day.
+          pfSegments,
           esi: {
             applicable: employee.esi_applicable ?? false,
             employeeRate: Number(rates.esi_employee_rate),
@@ -737,6 +802,17 @@ export async function calculateRun(
             holiday_days: result.attendance.holidayDays,
             weekly_off_days: result.attendance.weeklyOffDays,
             paid_off_days: result.attendance.paidOffDays,
+            // Which structure paid which days; one part unless the salary changed mid-period.
+            structure_parts: result.structureParts.map((part) => ({
+              from: part.from,
+              to: part.to,
+              structureId: part.structureId,
+              structureName: part.structureName,
+              salaryBasis: part.salaryBasis,
+              days: part.days,
+              paidDays: part.paidDays,
+              earnings: toNumericString(part.earningsMinor),
+            })),
             unmarked_days: result.attendance.unmarkedDays,
             paid_days: result.attendance.paidDays,
             payable_days_basis: result.attendance.payableDaysBasis,
@@ -774,6 +850,13 @@ export async function calculateRun(
                 effectiveFrom: assignment.effective_from,
                 overrideAmount: assignment.override_amount,
               },
+              // Every assignment that paid part of the period, oldest first.
+              assignments: periodAssignments.map((row) => ({
+                id: row.id,
+                structureId: row.salary_structure_id,
+                effectiveFrom: row.effective_from,
+                overrideAmount: row.override_amount,
+              })),
               days,
               warnings: result.warnings,
               calculatedAt: new Date().toISOString(),

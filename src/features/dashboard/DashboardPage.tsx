@@ -151,7 +151,7 @@ function AdminDashboard({ data }: { data: SuperAdminDashboard }) {
         <StatTile
           label="Present today"
           value={data.attendanceToday.present}
-          sublabel={`${data.attendanceToday.absent} absent · ${data.attendanceToday.onLeave} on leave`}
+          sublabel={`${data.attendanceToday.absent} absent · ${data.attendanceToday.onLeave} on leave · ${data.attendanceToday.weeklyOff} weekly off`}
           icon={<ClipboardCheck size={18} />}
           tone="success"
         />
@@ -334,7 +334,13 @@ function TeamDashboard({ data }: { data: SupervisorDashboard }) {
           icon={<UsersRound size={18} />}
           tone="info"
         />
-        <StatTile label="Present today" value={data.attendanceToday.present} icon={<ClipboardCheck size={18} />} tone="success" />
+        <StatTile
+          label="Present today"
+          value={data.attendanceToday.present}
+          sublabel={`${data.attendanceToday.holiday} holiday · ${data.attendanceToday.weeklyOff} weekly off`}
+          icon={<ClipboardCheck size={18} />}
+          tone="success"
+        />
         <StatTile label="Absent today" value={data.attendanceToday.absent} icon={<UserMinus size={18} />} tone={data.attendanceToday.absent > 0 ? 'danger' : 'neutral'} />
         <StatTile
           label="Pending leave"
@@ -438,7 +444,7 @@ function SelfDashboard({ data }: { data: EmployeeDashboard }) {
         <StatTile
           label={`${data.currentMonth.monthLabel} present`}
           value={data.currentMonth.present}
-          sublabel={`${data.currentMonth.absent} absent · ${data.currentMonth.onLeave} leave`}
+          sublabel={`${data.currentMonth.absent} absent · ${data.currentMonth.onLeave} leave · ${data.currentMonth.weeklyOff} weekly offs`}
           icon={<CalendarClock size={18} />}
           tone="success"
         />

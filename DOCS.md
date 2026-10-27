@@ -74,6 +74,16 @@ Each step depends on the ones above it.
    inside an assignment, it ends the day before and the new one takes over; otherwise the
    new one runs until the employee's next change. The confirmation lists what changes for
    each employee and which payroll runs need calculating again.
+   A change that starts inside a payroll cycle **splits** it: the days before the change are
+   paid by the old structure and the days from it by the new one, each at the whole cycle's
+   daily rate (a monthly amount over the cycle's payable days), so two parts of the same
+   salary pay what one would. A component in both structures stays one payslip line, the
+   parts added up; a holiday worked is paid by the structure in force that day; each part's
+   PF comes from its own structure's rates, capped once where the settings are the same. ESI
+   eligibility and the overtime day rate use the structure in force on the cycle's last day.
+   The run's *Salary structure* column, the payslip detail and the payslip PDF show each
+   structure with its dates, days and paid days (e.g. *Semi-Skilled: 15 days (13 paid)* and
+   *Unskilled: 16 days (13 paid)*).
 
 ---
 
@@ -103,9 +113,11 @@ Each step depends on the ones above it.
   (administrators only; see *Marked once*).
   Approved-leave and payroll-locked days are never changed. `HF` becomes an unpaid half day.
   Endpoints: `POST /attendance/import/preview` (dry run) and `POST /attendance/import`.
-  **Calendar** (Attendance → *Calendar* tab): a calendar **month** or a **week**, filtered by
-  department, supervisor or one employee. A summary strip gives the period's attendance rate
-  (days worked, half days counting half, out of days people were expected to work) and totals.
+  **Calendar** (Attendance → *Calendar* tab): a calendar **month**, a **pay cycle** (the
+  payroll's 21st to 20th: the October cycle is 21 Sep – 20 Oct, labelled *October 2026
+  payroll*) or a **week**, filtered by department, supervisor or one employee. A summary strip
+  gives the period's attendance rate (days worked, half days counting half, out of days people
+  were expected to work) and totals, weekly offs and holidays separately.
   For a team each day shows its rate, a bar of the split and how many were present, absent, on
   half day, on leave, on holiday or weekly off, and not marked; clicking a day lists the
   employees (ID and name) under each status. For one employee each day is a coloured circle,
@@ -115,6 +127,9 @@ Each step depends on the ones above it.
   request can, but the request itself is left as it is. A day without a record shows what the
   company calendar says it is (holiday or weekly off), as *My attendance* does; "not marked"
   is never shown for future days. An absence alert's link opens the calendar on that employee.
+  In a payroll run, an employee's *Paid days* (and *Attendance* on their payslip detail) opens
+  the calendar on that employee over the run's own dates
+  (`/attendance?view=calendar&employee=<id>&from=<start>&to=<end>`).
   Endpoint: `GET /attendance/calendar?from&to` (at most 42 days).
 - **Leave** — employee applies → supervisor or admin approves/rejects → an approved
   request writes back into attendance. Statuses: `PENDING` `APPROVED` `REJECTED` `CANCELLED`.

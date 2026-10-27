@@ -148,13 +148,15 @@ export function drawPayslipPage(doc: Pdf, data: PayslipPdfData): void {
   y += boxHeight + 10
 
   // --- Attendance --------------------------------------------------------------
+  // Labels stay short enough for eight cells: the 515pt strip leaves 52pt of text each.
   const attendance: [string, string][] = [
-    ['Days in period', String(Number(item.calendar_days))],
+    ['Period days', String(Number(item.calendar_days))],
     ['Paid days', String(Number(item.paid_days))],
     ['Present', String(Number(item.present_days))],
     ['Absent', String(Number(item.absent_days))],
     ['Leave', String(Number(item.leave_days))],
-    ['Holidays / offs', String(Number(item.holiday_days) + Number(item.weekly_off_days))],
+    ['Holidays', String(Number(item.holiday_days))],
+    ['Weekly offs', String(Number(item.weekly_off_days))],
     // Paid offs earned with overtime are paid days, so they get a cell of their own.
     ...(Number(item.paid_off_days ?? 0) > 0 ? ([['Paid offs', String(Number(item.paid_off_days))]] as [string, string][]) : []),
   ]
@@ -167,6 +169,22 @@ export function drawPayslipPage(doc: Pdf, data: PayslipPdfData): void {
     doc.font('Helvetica-Bold').fontSize(12).fillColor(COLOR.accent).text(value, x + 8, y + 19, { width: stripWidth - 12, lineBreak: false })
   })
   y += stripHeight + 14
+
+  // --- Salary structures ------------------------------------------------------
+  // A salary changed inside the period: each structure paid its own days.
+  const parts = item.structure_parts ?? []
+  if (parts.length > 1) {
+    const line = `Salary structures: ${parts
+      .map(
+        (part) =>
+          `${part.structureName ?? 'Salary structure'} for ${part.days} days (${shortDate(part.from)} to ${shortDate(part.to)}, ${part.paidDays} paid)`,
+      )
+      .join('; ')}`
+    doc.font('Helvetica').fontSize(8.5).fillColor(COLOR.ink)
+    const height = doc.heightOfString(line, { width: PAGE.width })
+    doc.text(line, PAGE.left, y - 6, { width: PAGE.width })
+    y += height + 8
+  }
 
   // --- Earnings and deductions -----------------------------------------------
   const earnings = components.filter((component) => component.component_type === 'EARNING')

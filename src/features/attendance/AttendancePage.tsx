@@ -39,8 +39,9 @@ import { ChangeRequestsPanel, RequestChangeModal } from './AttendanceChangeReque
  * is shown read-only, with "Request change" to ask an administrator.
  *
  * `?view=calendar` opens the calendar tab; `?employee=<id>` (the link an
- * absence alert carries) opens it on that employee. `?view=requests` opens the
- * change requests.
+ * absence alert carries) opens it on that employee, and `&from=&to=` (the link
+ * from a payroll run) on those dates, in the pay cycle view. `?view=requests`
+ * opens the change requests.
  */
 
 const STATUS_OPTIONS: { value: AttendanceStatus; label: string }[] = [
@@ -78,6 +79,10 @@ export default function AttendancePage() {
 
   const [searchParams, setSearchParams] = useSearchParams()
   const linkedEmployeeId = searchParams.get('employee') ?? undefined
+  const linkedFrom = searchParams.get('from')
+  const linkedTo = searchParams.get('to')
+  const isDate = (value: string | null): value is string => value !== null && /^\d{4}-\d{2}-\d{2}$/.test(value)
+  const linkedRange = isDate(linkedFrom) && isDate(linkedTo) && linkedFrom <= linkedTo ? { from: linkedFrom, to: linkedTo } : undefined
   const view =
     searchParams.get('view') === 'requests'
       ? 'requests'
@@ -276,8 +281,9 @@ export default function AttendancePage() {
       {view === 'calendar' ? (
         <Card padded={false}>
           <AttendanceCalendarView
-            key={linkedEmployeeId ?? 'all'}
+            key={`${linkedEmployeeId ?? 'all'}:${linkedRange ? `${linkedRange.from}:${linkedRange.to}` : ''}`}
             initialEmployeeId={linkedEmployeeId}
+            initialRange={linkedRange}
             onOpenSheet={canManage ? openSheetFor : undefined}
           />
         </Card>
@@ -295,6 +301,8 @@ export default function AttendancePage() {
           <StatTile label="Present" value={summary.present} tone="success" />
           <StatTile label="Absent" value={summary.absent} tone={summary.absent > 0 ? 'danger' : 'neutral'} />
           <StatTile label="Leave" value={summary.onLeave + summary.halfDay} sublabel={`${summary.halfDay} half day`} tone="warning" />
+          <StatTile label="Holiday" value={summary.holiday} tone="accent" />
+          <StatTile label="Weekly off" value={summary.weeklyOff} tone="neutral" />
         </div>
       ) : null}
 

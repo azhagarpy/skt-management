@@ -1667,3 +1667,141 @@ describe('calculatePayrollItem - PF ceiling changing mid-period', () => {
     expect(amount(result, 'PF_EMPLOYER_EPF')).toBe(551)
   })
 })
+
+describe('calculatePayrollItem - salary structure changing mid-period', () => {
+  const structure = (basic: number, hra: number): ComponentInput[] => [
+    component({ code: 'BASIC', name: 'Basic Salary', amountMinor: toMinor(basic), displayOrder: 1 }),
+    component({ code: 'HRA', name: 'House Rent Allowance', amountMinor: toMinor(hra), displayOrder: 2 }),
+  ]
+
+  /** Structure A to 10 Sep, B from 11 Sep; the input's own components are B's, the one in force on the 30th. */
+  function changeOn11th(a: ComponentInput[], b: ComponentInput[], overrides: Partial<CalculatorInput> = {}): CalculatorInput {
+    return baseInput({
+      components: b,
+      structureParts: [
+        { from: '2026-04-01', structureId: 'a', structureName: 'Semi Skilled', salaryBasis: 'MONTHLY', components: a, overrideTotalMinor: null },
+        { from: '2026-09-11', structureId: 'b', structureName: 'Skilled', salaryBasis: 'MONTHLY', components: b, overrideTotalMinor: null },
+      ],
+      ...overrides,
+    })
+  }
+
+  const amount = (result: ReturnType<typeof calculatePayrollItem>, code: string): number =>
+    toMajor(result.components.find((entry) => entry.code === code)?.amountMinor ?? 0)
+
+  it('pays each structure for its own days and says how many days each paid', () => {
+    const result = calculatePayrollItem(changeOn11th(structure(20_000, 10_000), structure(24_000, 12_000)))
+
+    expect(
+      result.structureParts.map((part) => [part.structureName, part.from, part.to, part.days, part.paidDays, toMajor(part.earningsMinor)]),
+    ).toEqual([
+      ['Semi Skilled', '2026-09-01', '2026-09-10', 10, 10, 10_000],
+      ['Skilled', '2026-09-11', '2026-09-30', 20, 20, 24_000],
+    ])
+    expect(toMajor(result.grossEarningsMinor)).toBe(34_000)
+    // One line per component, the parts added up: 20,000 x 10/30 + 24,000 x 20/30.
+    expect(result.components.filter((entry) => entry.code === 'BASIC')).toHaveLength(1)
+    expect(amount(result, 'BASIC')).toBe(22_666.67)
+    expect(amount(result, 'HRA')).toBe(11_333.33)
+  })
+
+  it('counts the absences against the part they fall in', () => {
+    const result = calculatePayrollItem(
+      changeOn11th(structure(30_000, 12_000), structure(36_000, 15_000), {
+        days: septemberDays({ '2026-09-03': { status: 'ABSENT' }, '2026-09-04': { status: 'ABSENT' } }),
+      }),
+    )
+
+    expect(result.structureParts.map((part) => [part.days, part.paidDays])).toEqual([
+      [10, 8],
+      [20, 20],
+    ])
+    // 42,000 x 8/30 + 51,000 x 20/30.
+    expect(toMajor(result.grossEarningsMinor)).toBe(11_200 + 34_000)
+  })
+
+  it('pays exactly what one structure would when both parts are the same', () => {
+    const days = septemberDays({ '2026-09-03': { status: 'ABSENT' }, '2026-09-15': { status: 'ABSENT' } })
+    const single = calculatePayrollItem(baseInput({ components: structure(30_000, 12_000), days }))
+    const split = calculatePayrollItem(changeOn11th(structure(30_000, 12_000), structure(30_000, 12_000), { days }))
+
+    expect(split.grossEarningsMinor).toBe(single.grossEarningsMinor)
+    expect(split.components.map((entry) => [entry.code, entry.amountMinor])).toEqual(
+      single.components.map((entry) => [entry.code, entry.amountMinor]),
+    )
+  })
+
+  it('reports one part covering the period when the structure did not change', () => {
+    const result = calculatePayrollItem(baseInput())
+
+    expect(result.structureParts).toHaveLength(1)
+    expect(result.structureParts[0]).toMatchObject({ from: '2026-09-01', to: '2026-09-30', days: 30, paidDays: 30 })
+    expect(toMajor(result.structureParts[0]?.earningsMinor ?? 0)).toBe(42_000)
+  })
+
+  it('caps PF once when both structures share the same PF settings', () => {
+    const pf = { from: '2026-04-01', employeeRate: 12, employerRate: 12, wageLimitMinor: toMinor(15_000), epsRate: 8.33 }
+    const result = calculatePayrollItem(
+      changeOn11th(structure(15_000, 0), structure(18_000, 0), {
+        pf: { applicable: true, employeeRate: 12, employerRate: 12, wageLimitMinor: toMinor(15_000), epsRate: 8.33 },
+        // Each structure brings its own PF period; the two are the same settings.
+        pfSegments: [pf, { ...pf, from: '2026-09-11' }],
+      }),
+    )
+
+    // 5,000 + 12,000 = 17,000 of wages, capped once at 15,000 - not 5,000 + 12,000 capped separately.
+    expect(toMajor(result.grossEarningsMinor)).toBe(17_000)
+    expect(result.pfParts).toHaveLength(1)
+    expect(toMajor(result.pfWageMinor)).toBe(15_000)
+    expect(amount(result, 'PF_EMPLOYEE')).toBe(1_800)
+  })
+
+  it('values each PF part through the structure its days fell under', () => {
+    const result = calculatePayrollItem(
+      changeOn11th(structure(15_000, 0), structure(30_000, 0), {
+        pf: { applicable: true, employeeRate: 12, employerRate: 12, wageLimitMinor: toMinor(25_000), epsRate: 8.33 },
+        pfSegments: [
+          { from: '2026-04-01', employeeRate: 12, employerRate: 12, wageLimitMinor: toMinor(15_000), epsRate: 8.33 },
+          { from: '2026-09-11', employeeRate: 12, employerRate: 12, wageLimitMinor: toMinor(25_000), epsRate: 8.33 },
+        ],
+      }),
+    )
+
+    // 15,000 x 10/30 to the 10th, then 30,000 x 20/30 from the 11th.
+    expect(result.pfParts.map((part) => [part.from, part.to, toMajor(part.wageMinor)])).toEqual([
+      ['2026-09-01', '2026-09-10', 5_000],
+      ['2026-09-11', '2026-09-30', 20_000],
+    ])
+  })
+
+  it('pays a worked holiday at the structure of the part it falls in', () => {
+    const result = calculatePayrollItem(
+      changeOn11th(structure(30_000, 0), structure(60_000, 0), {
+        days: septemberDays({ '2026-09-15': { dayKind: 'HOLIDAY', status: 'PRESENT', holidayExtraPay: true } }),
+      }),
+    )
+
+    // One extra day at the second structure: 60,000 / 30.
+    expect(amount(result, 'HOLIDAY_WORK')).toBe(2_000)
+  })
+
+  it('pays a daily structure change per day: 10 days at 650, then 20 at 781', () => {
+    const daily = (basic: number, da: number): ComponentInput[] => [
+      component({ code: 'BASIC', name: 'Basic', amountMinor: toMinor(basic), displayOrder: 1 }),
+      component({ code: 'DA', name: 'Dearness Allowance', amountMinor: toMinor(da), displayOrder: 2 }),
+    ]
+    const result = calculatePayrollItem(
+      baseInput({
+        employee: { id: 'emp-1', code: 'EMP001', name: 'John Doe', salaryBasis: 'DAILY' },
+        components: daily(494, 287),
+        structureParts: [
+          { from: '2026-04-01', structureId: 'ss', structureName: 'Semi Skilled', salaryBasis: 'DAILY', components: daily(410, 240), overrideTotalMinor: null },
+          { from: '2026-09-11', structureId: 'sk', structureName: 'Skilled', salaryBasis: 'DAILY', components: daily(494, 287), overrideTotalMinor: null },
+        ],
+      }),
+    )
+
+    expect(result.structureParts.map((part) => toMajor(part.earningsMinor))).toEqual([6_500, 15_620])
+    expect(toMajor(result.grossEarningsMinor)).toBe(22_120)
+  })
+})

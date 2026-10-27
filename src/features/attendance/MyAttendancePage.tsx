@@ -80,12 +80,9 @@ export default function MyAttendancePage() {
               sublabel={`${data.counts.halfDayLeave} half day`}
               tone="warning"
             />
-            <StatTile
-              label="Working days"
-              value={data.workingDays}
-              sublabel={`${data.counts.holiday} holidays · ${data.counts.weeklyOff} weekly offs`}
-              tone="info"
-            />
+            <StatTile label="Holidays" value={data.counts.holiday} tone="accent" />
+            <StatTile label="Weekly offs" value={data.counts.weeklyOff} tone="neutral" />
+            <StatTile label="Working days" value={data.workingDays} tone="info" />
           </div>
 
           <Card title={data.monthLabel} description={data.counts.unmarked > 0 ? `${data.counts.unmarked} day(s) not yet marked.` : undefined}>
