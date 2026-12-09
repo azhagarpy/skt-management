@@ -21,7 +21,8 @@ import {
   Tabs,
 } from '../../components/ui'
 import { DataTable, type Column } from '../../components/tables/DataTable'
-import type { Department, Designation, EmployeeType, Location, OrganizationProfile } from '../../types/api'
+import type { Department, Designation, EmployeeCategory, EmployeeType, Location, OrganizationProfile } from '../../types/api'
+import { DepartmentSelector, DesignationSelector } from '../../components/forms/selectors'
 import {
   DEFAULT_THEME_COLOR,
   THEME_PRESETS,
@@ -30,7 +31,13 @@ import {
 } from '../../app/providers/BrandingProvider'
 import { OrganizationDocumentsTab } from './OrganizationDocumentsTab'
 
-/** Organization profile, departments, sections, locations and company documents. */
+/**
+ * Organization profile, its structure and company documents.
+ *
+ * The structure is a hierarchy: a department holds sections, and a section
+ * holds locations, so each section names its department and each location its
+ * section.
+ */
 export default function OrganizationPage() {
   const { can } = useAuth()
   const [tab, setTab] = useState('profile')
@@ -45,8 +52,9 @@ export default function OrganizationPage() {
           { key: 'branding', label: 'Branding' },
           { key: 'departments', label: 'Departments' },
           { key: 'designations', label: 'Sections' },
-          { key: 'employeeTypes', label: 'Supply types' },
           { key: 'locations', label: 'Locations' },
+          { key: 'employeeTypes', label: 'Supply types' },
+          ...(can('employeeType.view') ? [{ key: 'categories', label: 'Categories' }] : []),
           ...(can('orgDocument.view') ? [{ key: 'documents', label: 'Documents' }] : []),
         ]}
         active={tab}
@@ -59,6 +67,7 @@ export default function OrganizationPage() {
       {tab === 'designations' ? <DesignationsTab canManage={can('designation.manage')} /> : null}
       {tab === 'employeeTypes' ? <EmployeeTypesTab canManage={can('employeeType.manage')} /> : null}
       {tab === 'locations' ? <LocationsTab canManage={can('location.manage')} /> : null}
+      {tab === 'categories' ? <CategoriesTab canManage={can('employeeType.manage')} /> : null}
       {tab === 'documents' && can('orgDocument.view') ? (
         <OrganizationDocumentsTab canManage={can('orgDocument.manage')} />
       ) : null}
@@ -464,6 +473,7 @@ function SimpleCrudTab<T extends SimpleEntity>({
   extraColumns = [],
   extraDefaults,
   renderExtraFields,
+  canSave,
 }: {
   title: string
   description: string
@@ -478,6 +488,8 @@ function SimpleCrudTab<T extends SimpleEntity>({
     values: Record<string, unknown>,
     set: (next: Record<string, unknown>) => void,
   ) => ReactNode
+  /** Whether the extra fields are complete enough to save. */
+  canSave?: (values: Record<string, unknown>) => boolean
 }) {
   const toast = useToast()
   const queryClient = useQueryClient()
@@ -617,7 +629,11 @@ function SimpleCrudTab<T extends SimpleEntity>({
             >
               Cancel
             </Button>
-            <Button loading={saveMutation.isPending} disabled={!form.name || !form.code} onClick={() => saveMutation.mutate()}>
+            <Button
+              loading={saveMutation.isPending}
+              disabled={!form.name || !form.code || (canSave ? !canSave(form) : false)}
+              onClick={() => saveMutation.mutate()}
+            >
               Save
             </Button>
           </>
@@ -681,10 +697,29 @@ function DesignationsTab({ canManage }: { canManage: boolean }) {
   return (
     <SimpleCrudTab<Designation>
       title="Sections"
-      description="Sections employees can be assigned to."
+      description="Sections sit under a department; an employee's section is one of their department's."
       endpoint="/designations"
       queryKey="designations"
       canManage={canManage}
+      extraDefaults={{ departmentId: '' }}
+      canSave={(values) => Boolean(values.departmentId)}
+      extraColumns={[
+        {
+          key: 'department',
+          header: 'Department',
+          render: (row) => row.departmentName ?? <span className="subtle">Not placed yet</span>,
+        },
+      ]}
+      renderExtraFields={(values, set) => (
+        <Field label="Department" htmlFor="entity-department" required hint="The department this section is in.">
+          <DepartmentSelector
+            id="entity-department"
+            includeAll={false}
+            value={String(values.departmentId ?? '')}
+            onChange={(departmentId) => set({ ...values, departmentId })}
+          />
+        </Field>
+      )}
     />
   )
 }
@@ -751,11 +786,47 @@ function LocationsTab({ canManage }: { canManage: boolean }) {
   return (
     <SimpleCrudTab<Location>
       title="Locations"
-      description="Work locations. Weekly off rules and holiday calendars can be scoped to a location."
+      description="Work locations, each in a section. Weekly off rules and holiday calendars can be scoped to a location."
       endpoint="/locations"
       queryKey="locations"
       canManage={canManage}
+      extraDefaults={{ sectionId: '' }}
+      canSave={(values) => Boolean(values.sectionId)}
+      renderExtraFields={(values, set) => (
+        <>
+          <Field label="Department" htmlFor="entity-location-department" hint="Narrows the sections to one department.">
+            <DepartmentSelector
+              id="entity-location-department"
+              allLabel="Any department"
+              value={String(values.departmentId ?? '')}
+              onChange={(departmentId) => set({ ...values, departmentId, sectionId: '' })}
+            />
+          </Field>
+          <Field label="Section" htmlFor="entity-section" required hint="The section this location is in.">
+            <DesignationSelector
+              id="entity-section"
+              includeAll={false}
+              departmentId={values.departmentId ? String(values.departmentId) : undefined}
+              value={String(values.sectionId ?? '')}
+              onChange={(sectionId) => set({ ...values, sectionId })}
+            />
+          </Field>
+        </>
+      )}
       extraColumns={[
+        {
+          key: 'section',
+          header: 'Section',
+          render: (row) =>
+            row.sectionName ? (
+              <div>
+                <span>{row.sectionName}</span>
+                {row.departmentName ? <p className="subtle">{row.departmentName}</p> : null}
+              </div>
+            ) : (
+              <span className="subtle">Not placed yet</span>
+            ),
+        },
         {
           key: 'city',
           header: 'City',
@@ -763,6 +834,29 @@ function LocationsTab({ canManage }: { canManage: boolean }) {
           render: (row) => row.city ?? <span className="subtle">—</span>,
         },
       ]}
+    />
+  )
+}
+
+/** Employee categories: offered on the employee form and printed as the Designation on the Letter of Appointment. */
+function CategoriesTab({ canManage }: { canManage: boolean }) {
+  return (
+    <SimpleCrudTab<EmployeeCategory>
+      title="Categories"
+      description="The categories an employee can be given. An employee's category is printed as their Designation on the Letter of Appointment."
+      endpoint="/employee-categories"
+      queryKey="employee-categories"
+      canManage={canManage}
+      extraDefaults={{ description: '' }}
+      renderExtraFields={(values, set) => (
+        <Field label="Description" htmlFor="entity-category-description">
+          <Input
+            id="entity-category-description"
+            value={String(values.description ?? '')}
+            onChange={(event) => set({ ...values, description: event.target.value })}
+          />
+        </Field>
+      )}
     />
   )
 }

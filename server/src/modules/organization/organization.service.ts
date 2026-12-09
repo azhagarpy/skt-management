@@ -8,12 +8,14 @@ import * as repository from './organization.repository.js'
 import type {
   DepartmentInput,
   DesignationInput,
+  EmployeeCategoryInput,
   EmployeeTypeInput,
   ListQuery,
   LocationInput,
   SettingsUpsertInput,
   UpdateDepartmentInput,
   UpdateDesignationInput,
+  UpdateEmployeeCategoryInput,
   UpdateEmployeeTypeInput,
   UpdateLocationInput,
   UpdateOrganizationInput,
@@ -76,6 +78,7 @@ export function presentDesignation(row: repository.DesignationRow) {
     code: row.code,
     description: row.description,
     departmentId: row.department_id,
+    departmentName: row.department_name ?? null,
     level: row.level,
     isActive: row.is_active,
     employeeCount: row.employee_count === undefined ? undefined : Number(row.employee_count),
@@ -87,6 +90,10 @@ export function presentLocation(row: repository.LocationRow) {
     id: row.id,
     name: row.name,
     code: row.code,
+    sectionId: row.section_id,
+    sectionName: row.section_name ?? null,
+    departmentId: row.department_id ?? null,
+    departmentName: row.department_name ?? null,
     addressLine1: row.address_line1,
     addressLine2: row.address_line2,
     city: row.city,
@@ -333,6 +340,12 @@ export async function deleteDepartment(organizationId: string, id: string, conte
       `This department still has ${employeeCount} employee(s). Move them first, or deactivate the department instead.`,
     )
   }
+  const sectionCount = await repository.countSectionsInDepartment(id)
+  if (sectionCount > 0) {
+    throw ApiError.businessRule(
+      `This department still has ${sectionCount} section(s). Move or remove them first, or deactivate the department instead.`,
+    )
+  }
 
   await repository.deleteDepartment(id, organizationId)
   await recordAudit({
@@ -343,10 +356,6 @@ export async function deleteDepartment(organizationId: string, id: string, conte
     oldValues: presentDepartment(existing),
   })
 }
-
-// ---------------------------------------------------------------------------
-// Designations
-// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // Employee (supply) types
@@ -476,10 +485,8 @@ export async function getDesignation(organizationId: string, id: string) {
 }
 
 export async function createDesignation(organizationId: string, input: DesignationInput, context: AuditContext) {
-  if (input.departmentId) {
-    const department = await repository.findDepartment(input.departmentId, organizationId)
-    if (!department) throw ApiError.badRequest('The selected department does not exist')
-  }
+  const department = await repository.findDepartment(input.departmentId, organizationId)
+  if (!department) throw ApiError.badRequest('The selected department does not exist')
 
   const row = await repository.insertDesignation({
     organization_id: organizationId,
@@ -510,6 +517,19 @@ export async function updateDesignation(
 ) {
   const existing = await repository.findDesignation(id, organizationId)
   if (!existing) throw ApiError.notFound('Section')
+
+  if (input.departmentId && input.departmentId !== existing.department_id) {
+    const department = await repository.findDepartment(input.departmentId, organizationId)
+    if (!department) throw ApiError.badRequest('The selected department does not exist')
+    // The section's employees move with it, so their own department follows.
+    // A section not yet placed in a department may be placed freely.
+    const employeeCount = existing.department_id === null ? 0 : await repository.countEmployeesWithDesignation(id)
+    if (employeeCount > 0) {
+      throw ApiError.businessRule(
+        `${employeeCount} employee(s) are in this section under its current department. Move them first, or add a new section under the other department.`,
+      )
+    }
+  }
 
   const updates = {
     name: input.name,
@@ -546,6 +566,12 @@ export async function deleteDesignation(organizationId: string, id: string, cont
       `This section is assigned to ${employeeCount} employee(s). Reassign them first, or deactivate it instead.`,
     )
   }
+  const locationCount = await repository.countLocationsInSection(id)
+  if (locationCount > 0) {
+    throw ApiError.businessRule(
+      `This section still has ${locationCount} location(s). Move or remove them first, or deactivate it instead.`,
+    )
+  }
 
   await repository.deleteDesignation(id, organizationId)
   await recordAudit({
@@ -573,8 +599,12 @@ export async function getLocation(organizationId: string, id: string) {
 }
 
 export async function createLocation(organizationId: string, input: LocationInput, context: AuditContext) {
-  const row = await repository.insertLocation({
+  const section = await repository.findDesignation(input.sectionId, organizationId)
+  if (!section) throw ApiError.badRequest('The selected section does not exist')
+
+  const inserted = await repository.insertLocation({
     organization_id: organizationId,
+    section_id: input.sectionId,
     name: input.name,
     code: input.code,
     address_line1: input.addressLine1 ?? null,
@@ -586,6 +616,7 @@ export async function createLocation(organizationId: string, input: LocationInpu
     timezone: input.timezone ?? null,
     is_active: input.isActive ?? true,
   })
+  const row = (await repository.findLocation(inserted.id, organizationId)) ?? inserted
 
   await recordAudit({
     ...context,
@@ -607,7 +638,19 @@ export async function updateLocation(
   const existing = await repository.findLocation(id, organizationId)
   if (!existing) throw ApiError.notFound('Location')
 
+  if (input.sectionId && input.sectionId !== existing.section_id) {
+    const section = await repository.findDesignation(input.sectionId, organizationId)
+    if (!section) throw ApiError.badRequest('The selected section does not exist')
+    const employeeCount = await repository.countEmployeesAtLocation(id)
+    if (employeeCount > 0 && existing.section_id !== null) {
+      throw ApiError.businessRule(
+        `${employeeCount} employee(s) work at this location under its current section. Move them first, or add a new location under the other section.`,
+      )
+    }
+  }
+
   const updates = {
+    section_id: input.sectionId,
     name: input.name,
     code: input.code,
     address_line1: input.addressLine1,
@@ -654,6 +697,104 @@ export async function deleteLocation(organizationId: string, id: string, context
     entityType: 'location',
     entityId: id,
     oldValues: presentLocation(existing),
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Employee categories
+// ---------------------------------------------------------------------------
+
+function presentEmployeeCategory(row: repository.EmployeeCategoryRow) {
+  return {
+    id: row.id,
+    name: row.name,
+    code: row.code,
+    description: row.description,
+    displayOrder: row.display_order,
+    isActive: row.is_active,
+    employeeCount: row.employee_count === undefined ? undefined : Number(row.employee_count),
+  }
+}
+
+export async function listEmployeeCategories(organizationId: string, filters: ListQuery) {
+  const rows = await repository.listEmployeeCategories(organizationId, filters)
+  return rows.map(presentEmployeeCategory)
+}
+
+export async function getEmployeeCategory(organizationId: string, id: string) {
+  const row = await repository.findEmployeeCategory(id, organizationId)
+  if (!row) throw ApiError.notFound('Category')
+  return presentEmployeeCategory(row)
+}
+
+export async function createEmployeeCategory(organizationId: string, input: EmployeeCategoryInput, context: AuditContext) {
+  const row = await repository.insertEmployeeCategory({
+    organization_id: organizationId,
+    name: input.name,
+    code: input.code,
+    description: input.description ?? null,
+    display_order: input.displayOrder ?? 0,
+    is_active: input.isActive ?? true,
+  })
+  await recordAudit({
+    ...context,
+    action: 'EMPLOYEE_CATEGORY_CREATED',
+    entityType: 'employee_category',
+    entityId: row.id,
+    newValues: presentEmployeeCategory(row),
+  })
+  return presentEmployeeCategory(row)
+}
+
+export async function updateEmployeeCategory(
+  organizationId: string,
+  id: string,
+  input: UpdateEmployeeCategoryInput,
+  context: AuditContext,
+) {
+  const existing = await repository.findEmployeeCategory(id, organizationId)
+  if (!existing) throw ApiError.notFound('Category')
+
+  const updates = {
+    name: input.name,
+    code: input.code,
+    description: input.description,
+    display_order: input.displayOrder,
+    is_active: input.isActive,
+  }
+  const updated = await repository.updateEmployeeCategory(id, organizationId, updates)
+  if (!updated) throw ApiError.notFound('Category')
+
+  const diff = diffValues(existing as unknown as Record<string, unknown>, updates as Record<string, unknown>)
+  await recordAudit({
+    ...context,
+    action: 'EMPLOYEE_CATEGORY_UPDATED',
+    entityType: 'employee_category',
+    entityId: id,
+    oldValues: diff.old,
+    newValues: diff.new,
+  })
+  return presentEmployeeCategory(updated)
+}
+
+export async function deleteEmployeeCategory(organizationId: string, id: string, context: AuditContext) {
+  const existing = await repository.findEmployeeCategory(id, organizationId)
+  if (!existing) throw ApiError.notFound('Category')
+
+  const employeeCount = await repository.countEmployeesInCategory(id)
+  if (employeeCount > 0) {
+    throw ApiError.businessRule(
+      `This category is assigned to ${employeeCount} employee(s). Reassign them first, or deactivate it instead.`,
+    )
+  }
+
+  await repository.deleteEmployeeCategory(id, organizationId)
+  await recordAudit({
+    ...context,
+    action: 'EMPLOYEE_CATEGORY_DELETED',
+    entityType: 'employee_category',
+    entityId: id,
+    oldValues: presentEmployeeCategory(existing),
   })
 }
 

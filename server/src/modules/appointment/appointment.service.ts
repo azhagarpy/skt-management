@@ -38,6 +38,8 @@ interface EmployeeForLetter {
   duties: string | null
   joining_date: string
   designation_name: string | null
+  /** The employee's category, printed as their Designation. */
+  category_name: string | null
   aadhaar_number: string | null
   uan_number: string | null
   pf_applicable: boolean | null
@@ -111,11 +113,13 @@ export async function generateAppointmentLetter(
             e.employment_type::text AS employment_type, e.skill_category::text AS skill_category,
             e.duties, e.joining_date::text AS joining_date,
             g.name AS designation_name,
+            ec.name AS category_name,
             a.aadhaar_number,
             pf.uan_number, pf.pf_applicable,
             esi.esi_number, esi.esi_applicable
        FROM employees e
        LEFT JOIN designations g ON g.id = e.designation_id
+       LEFT JOIN employee_categories ec ON ec.id = e.category_id
        LEFT JOIN employee_aadhaar_details a ON a.employee_id = e.id
        LEFT JOIN employee_pf_details pf ON pf.employee_id = e.id
        LEFT JOIN employee_esi_details esi ON esi.employee_id = e.id
@@ -131,7 +135,12 @@ export async function generateAppointmentLetter(
   )
 
   const issuedOn = todayIso()
-  const letterhead = await loadLetterhead(auth.organizationId)
+  // The letter carries no establishment PF number under the letterhead.
+  const fullLetterhead = await loadLetterhead(auth.organizationId)
+  const letterhead = {
+    ...fullLetterhead,
+    identifiers: fullLetterhead.identifiers.filter((line) => !line.startsWith('PF No')),
+  }
   const name = [employee.first_name, employee.middle_name, employee.last_name]
     .filter(Boolean)
     .join(' ')
@@ -151,7 +160,8 @@ export async function generateAppointmentLetter(
     labourIdentificationNumber: organization?.labour_identification_number ?? null,
     uanNumber: employee.uan_number,
     esiNumber: employee.esi_number,
-    designation: employee.designation_name,
+    // The category is the designation; the section stands in until one is set.
+    designation: employee.category_name ?? employee.designation_name,
     employmentType: employee.employment_type,
     skillCategory: employee.skill_category,
     joiningDate: employee.joining_date,

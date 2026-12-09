@@ -1,4 +1,10 @@
 import { Router } from 'express'
+import { z } from 'zod'
+import { asyncHandler } from '../../utils/async-handler.js'
+import { sendSuccess } from '../../utils/http.js'
+import { requireAuth } from '../../middleware/authenticate.js'
+import { auditContextFrom } from '../audit/audit.service.js'
+import * as changeRequests from './employee-change-requests.js'
 import { authenticate } from '../../middleware/authenticate.js'
 import { requireAnyPermission, requirePermissions } from '../../middleware/authorize.js'
 import { uploadAttendanceSheet, uploadSingleImage } from '../../middleware/upload.js'
@@ -12,7 +18,10 @@ import {
   createEmployeeSchema,
   emergencyContactUpsertSchema,
   employeeIdParam,
+  employeeChangeRequestDecisionSchema,
+  employeeChangeRequestListQuerySchema,
   employeeListQuerySchema,
+  type EmployeeChangeRequestListQuery,
   jobHistorySchema,
   managedSupervisorsSchema,
   updateEmployeeSchema,
@@ -65,6 +74,53 @@ employeeRouter.post(
   uploadAttendanceSheet,
   controller.commitEmployeeImport,
 )
+/**
+ * Change requests: a supervisor or manager asks for a detail that already has
+ * a value to be changed; an administrator (employee.update) approves or rejects.
+ */
+employeeRouter.get(
+  '/change-requests',
+  canUpdateEmployees,
+  validate({ query: employeeChangeRequestListQuerySchema }),
+  asyncHandler(async (req, res) => {
+    const auth = requireAuth(req)
+    const query = req.query as unknown as EmployeeChangeRequestListQuery
+    return sendSuccess(res, await changeRequests.listEmployeeChangeRequests(auth, query))
+  }),
+)
+for (const [action, decision] of [
+  ['approve', 'APPROVED'],
+  ['reject', 'REJECTED'],
+] as const) {
+  employeeRouter.post(
+    `/change-requests/:id/${action}`,
+    requirePermissions(PERMISSIONS.EMPLOYEE_UPDATE),
+    validate({ params: z.object({ id: z.string().uuid() }), body: employeeChangeRequestDecisionSchema }),
+    asyncHandler(async (req, res) => {
+      const auth = requireAuth(req)
+      const { note } = req.body as { note?: string | null }
+      const data = await changeRequests.reviewEmployeeChangeRequest(
+        auth,
+        req.params.id as string,
+        decision,
+        note ?? null,
+        auditContextFrom(req),
+      )
+      return sendSuccess(res, data, decision === 'APPROVED' ? 'Change approved and applied' : 'Change request rejected')
+    }),
+  )
+}
+employeeRouter.post(
+  '/change-requests/:id/cancel',
+  canUpdateEmployees,
+  validate({ params: z.object({ id: z.string().uuid() }) }),
+  asyncHandler(async (req, res) => {
+    const auth = requireAuth(req)
+    const data = await changeRequests.cancelEmployeeChangeRequest(auth, req.params.id as string, auditContextFrom(req))
+    return sendSuccess(res, data, 'Change request withdrawn')
+  }),
+)
+
 employeeRouter.get('/supervisors', canViewEmployees, controller.listSupervisors)
 employeeRouter.get('/managers', requirePermissions(PERMISSIONS.EMPLOYEE_VIEW_ALL), controller.listManagers)
 

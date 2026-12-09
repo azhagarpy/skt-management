@@ -1150,12 +1150,23 @@ export async function listItems(
   auth: AuthContext,
   runId: string,
   filters: ItemListQuery,
-): Promise<Paginated<ReturnType<typeof presentItem>>> {
+): Promise<Paginated<ReturnType<typeof presentItem>> & { totals: Record<keyof repository.PayrollItemTotalsRow, number> }> {
   const run = await repository.findRun(runId, auth.organizationId)
   if (!run) throw ApiError.notFound('Payroll run')
 
-  const { rows, total } = await repository.listItems(runId, auth.organizationId, filters, itemScope(auth))
-  return buildPaginated(rows.map(presentItem), total, filters.page, filters.pageSize)
+  const { rows, total, totals } = await repository.listItems(runId, auth.organizationId, filters, itemScope(auth))
+  return {
+    ...buildPaginated(rows.map(presentItem), total, filters.page, filters.pageSize),
+    totals: {
+      gross: Number(totals.gross),
+      deductions: Number(totals.deductions),
+      overtime: Number(totals.overtime),
+      credits: Number(totals.credits),
+      net: Number(totals.net),
+      paid: Number(totals.paid),
+      pending: Number(totals.pending),
+    },
+  }
 }
 
 /**

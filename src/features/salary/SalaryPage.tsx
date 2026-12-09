@@ -997,7 +997,7 @@ function AssignTab() {
             <DepartmentMultiSelector id="assign-department" value={departmentIds} onChange={setDepartmentIds} />
           </Field>
           <Field label="Section" htmlFor="assign-section">
-            <SectionMultiSelector id="assign-section" value={sectionIds} onChange={setSectionIds} />
+            <SectionMultiSelector departmentIds={departmentIds} id="assign-section" value={sectionIds} onChange={setSectionIds} />
           </Field>
           <Field label="Supply type" htmlFor="assign-supply-type">
             <SupplyTypeMultiSelector id="assign-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />

@@ -102,7 +102,10 @@ export const updateEmployee = asyncHandler(async (req: Request, res: Response) =
   const auth = requireAuth(req)
   const employeeId = targetEmployeeId(auth, req.params.id)
   const data = await service.updateEmployee(auth, employeeId, req.body as UpdateEmployeeInput, auditContextFrom(req))
-  return sendSuccess(res, data, 'Employee updated successfully')
+  const message = data.changeRequest
+    ? `Saved. Changing ${data.changeRequest.fields.join(', ')} needs an administrator: the request has been sent for approval.`
+    : 'Employee updated successfully'
+  return sendSuccess(res, data, message)
 })
 
 export const updateOwnProfile = asyncHandler(async (req: Request, res: Response) => {

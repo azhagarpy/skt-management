@@ -113,10 +113,10 @@ describe('registerHolidayFigures', () => {
     expect(toMajor(result.grossEarningsMinor)).toBe(toMajor(figures.workingDays * toMinor(919) + figures.holidayWagesMinor))
   })
 
-  it('does not count a holiday worked that pays no extra for it', () => {
+  it('counts a holiday worked as a working day and a holiday, even one that pays no extra for it', () => {
     const { figures } = calculate(september({ '2026-09-09': { dayKind: 'HOLIDAY', status: 'PRESENT', holidayExtraPay: false } }))
     expect(figures.workingDays).toBe(22)
-    expect(figures.eligibleHolidays).toBe(0)
+    expect(figures.eligibleHolidays).toBe(1)
     expect(figures.holidayWagesMinor).toBe(0)
   })
 

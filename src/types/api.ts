@@ -26,6 +26,49 @@ export interface EmployeeType {
 
 export type PlantType = 'ULTRATECH' | 'ICL'
 
+/** An employee category from the list an administrator manages; printed as the Designation on the Letter of Appointment. */
+export interface EmployeeCategory {
+  id: string
+  name: string
+  code: string
+  description: string | null
+  displayOrder: number
+  isActive: boolean
+  employeeCount?: number
+}
+
+/** Money totals of every payroll item a list's filters match, across all pages. */
+export interface PayrollItemTotals {
+  gross: number
+  deductions: number
+  overtime: number
+  credits: number
+  net: number
+  paid: number
+  pending: number
+}
+
+export type EmployeeChangeRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'
+
+/** A supervisor's or manager's request to change an employee detail that already has a value. */
+export interface EmployeeChangeRequest {
+  id: string
+  employeeId: string
+  employeeCode: string
+  employeeName: string
+  departmentName: string | null
+  changes: { field: string; label: string; from: string; to: string }[]
+  reason: string | null
+  status: EmployeeChangeRequestStatus
+  requestedByName: string | null
+  reviewedByName: string | null
+  reviewedAt: string | null
+  reviewNote: string | null
+  createdAt: string
+  canReview: boolean
+  canCancel: boolean
+}
+
 export type AttendanceStatus =
   | 'PRESENT'
   | 'ABSENT'
@@ -106,7 +149,9 @@ export interface Designation {
   name: string
   code: string
   description: string | null
+  /** The department the section is in. */
   departmentId: string | null
+  departmentName: string | null
   level: number | null
   isActive: boolean
   employeeCount?: number
@@ -116,6 +161,11 @@ export interface Location {
   id: string
   name: string
   code: string
+  /** The section the location is in; the section is in a department. */
+  sectionId: string | null
+  sectionName: string | null
+  departmentId: string | null
+  departmentName: string | null
   city: string | null
   state: string | null
   isActive: boolean
@@ -152,6 +202,8 @@ export interface EmployeeSummary {
   employeeTypeName: string | null
   employeeTypeCode: string | null
   plant: PlantType | null
+  categoryId: string | null
+  categoryName: string | null
   overtimeRateOverride: number | null
   joiningDate: string
   exitDate: string | null

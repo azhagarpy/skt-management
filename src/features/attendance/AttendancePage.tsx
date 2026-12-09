@@ -323,7 +323,7 @@ export default function AttendancePage() {
               <DepartmentMultiSelector id="attendance-department" value={departmentIds} onChange={setDepartmentIds} />
             </Field>
             <Field label="Section" htmlFor="attendance-section">
-              <SectionMultiSelector id="attendance-section" value={sectionIds} onChange={setSectionIds} />
+              <SectionMultiSelector departmentIds={departmentIds} id="attendance-section" value={sectionIds} onChange={setSectionIds} />
             </Field>
             <Field label="Supply type" htmlFor="attendance-supply-type">
               <SupplyTypeMultiSelector id="attendance-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />

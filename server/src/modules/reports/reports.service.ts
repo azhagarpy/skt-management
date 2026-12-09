@@ -139,6 +139,7 @@ const DATE_COLUMN_BY_REPORT: Record<string, { from?: string; to?: string; year?:
   'lwf-report': { year: 'l.contribution_year' },
   'pl-wages-report': { year: 'c.credit_year' },
   'pf-report': { year: 'r.year', month: 'r.month' },
+  'pf-reimbursement-report': { year: 'r.year', month: 'r.month' },
   'esi-report': { year: 'r.year', month: 'r.month' },
   'department-salary': { year: 'r.year', month: 'r.month' },
   'payroll-summary': { year: 'r.year', month: 'r.month' },

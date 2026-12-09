@@ -5,7 +5,7 @@ import { Upload, X } from 'lucide-react'
 import { get, getWithMeta, upload } from '../../lib/api'
 import { formatFileSize } from '../../lib/format'
 import { Button, Select } from '../ui'
-import type { Department, Designation, EmployeeDetail, EmployeeSummary, EmployeeType, LeaveType, Location, SalaryStructure, Shift } from '../../types/api'
+import type { Department, Designation, EmployeeCategory, EmployeeDetail, EmployeeSummary, EmployeeType, LeaveType, Location, SalaryStructure, Shift } from '../../types/api'
 
 /**
  * Reusable pickers.
@@ -36,6 +36,14 @@ export function useEmployeeTypes() {
   return useQuery({
     queryKey: ['employee-types', 'options'],
     queryFn: () => get<EmployeeType[]>('/employee-types', { isActive: true }),
+    staleTime: REFERENCE_DATA_STALE_TIME,
+  })
+}
+
+export function useEmployeeCategories() {
+  return useQuery({
+    queryKey: ['employee-categories', 'options'],
+    queryFn: () => get<EmployeeCategory[]>('/employee-categories', { isActive: true }),
     staleTime: REFERENCE_DATA_STALE_TIME,
   })
 }
@@ -307,25 +315,46 @@ export function DepartmentMultiSelector({
   )
 }
 
-/** Pick any number of sections (designations); none picked means all of them. */
+/**
+ * Pick any number of sections (designations); none picked means all of them.
+ *
+ * Sections sit under departments: given the departments picked beside it, only
+ * their sections are offered, and a picked section outside them is dropped.
+ */
 export function SectionMultiSelector({
   value,
   onChange,
   id,
   allLabel = 'All sections',
   disabled,
+  departmentIds = [],
 }: {
   value: string[]
   onChange: (ids: string[]) => void
   id?: string
   allLabel?: string
   disabled?: boolean
+  departmentIds?: string[]
 }) {
   const { data, isLoading } = useDesignations()
-  const options = useMemo(
-    () => (data ?? []).map((designation) => ({ value: designation.id, label: designation.name })),
-    [data],
-  )
+  const departmentKey = departmentIds.join(',')
+  const options = useMemo(() => {
+    const within = departmentKey ? new Set(departmentKey.split(',')) : null
+    return (data ?? [])
+      .filter((designation) => !within || (designation.departmentId !== null && within.has(designation.departmentId)))
+      .map((designation) => ({
+        value: designation.id,
+        label: designation.departmentName && !within ? `${designation.name} · ${designation.departmentName}` : designation.name,
+      }))
+  }, [data, departmentKey])
+
+  useEffect(() => {
+    if (!data || value.length === 0) return
+    const offered = new Set(options.map((option) => option.value))
+    const kept = value.filter((sectionId) => offered.has(sectionId))
+    if (kept.length !== value.length) onChange(kept)
+  }, [options, data, value, onChange])
+
   return (
     <MultiSelect
       id={id}
@@ -382,12 +411,25 @@ export function DepartmentSelector({ value, onChange, id, includeAll = true, all
   )
 }
 
-export function DesignationSelector({ value, onChange, id, includeAll = true, allLabel = 'All sections', disabled }: SelectorProps) {
+/** Sections; given a department, only that department's sections. */
+export function DesignationSelector({
+  value,
+  onChange,
+  id,
+  includeAll = true,
+  allLabel = 'All sections',
+  disabled,
+  departmentId,
+}: SelectorProps & { departmentId?: string }) {
   const { data, isLoading } = useDesignations()
+  // A section not yet placed in a department stays on offer until it is.
+  const sections = (data ?? []).filter(
+    (designation) => !departmentId || designation.departmentId === departmentId || designation.departmentId === null,
+  )
   return (
     <Select id={id} value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled || isLoading}>
       {includeAll ? <option value="">{allLabel}</option> : <option value="">Select a section</option>}
-      {(data ?? []).map((designation) => (
+      {sections.map((designation) => (
         <option key={designation.id} value={designation.id}>
           {designation.name}
         </option>
@@ -410,12 +452,40 @@ export function EmployeeTypeSelector({ value, onChange, id, includeAll = true, a
   )
 }
 
-export function LocationSelector({ value, onChange, id, includeAll = true, allLabel = 'All locations', disabled }: SelectorProps) {
+/** Employee categories, managed under Organization. */
+export function EmployeeCategorySelector({ value, onChange, id, includeAll = false, allLabel = 'All categories', disabled }: SelectorProps) {
+  const { data, isLoading } = useEmployeeCategories()
+  return (
+    <Select id={id} value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled || isLoading}>
+      {includeAll ? <option value="">{allLabel}</option> : <option value="">Not set</option>}
+      {(data ?? []).map((category) => (
+        <option key={category.id} value={category.id}>
+          {category.name}
+        </option>
+      ))}
+    </Select>
+  )
+}
+
+/** Locations; given a section, only that section's locations. */
+export function LocationSelector({
+  value,
+  onChange,
+  id,
+  includeAll = true,
+  allLabel = 'All locations',
+  disabled,
+  sectionId,
+}: SelectorProps & { sectionId?: string }) {
   const { data, isLoading } = useLocations()
+  // A location not yet placed in a section stays on offer until it is.
+  const locations = (data ?? []).filter(
+    (location) => !sectionId || location.sectionId === sectionId || location.sectionId === null,
+  )
   return (
     <Select id={id} value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled || isLoading}>
       {includeAll ? <option value="">{allLabel}</option> : <option value="">Select a location</option>}
-      {(data ?? []).map((location) => (
+      {locations.map((location) => (
         <option key={location.id} value={location.id}>
           {location.name}
         </option>

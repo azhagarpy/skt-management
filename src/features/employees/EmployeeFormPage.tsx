@@ -11,6 +11,7 @@ import { useToast } from '../../app/providers/ToastProvider'
 import { Button, Card, Field, Input, PageHeader, Select, Spinner, Textarea } from '../../components/ui'
 import {
   DepartmentSelector,
+  EmployeeCategorySelector,
   EmployeeTypeSelector,
   DesignationSelector,
   LocationSelector,
@@ -57,6 +58,7 @@ const schema = z.object({
   employeeTypeId: z.string().uuid('Choose a supply type'),
   plant: z.enum(['ULTRATECH', 'ICL']).optional().or(z.literal('')),
   skillCategory: z.enum(['UNSKILLED', 'SEMI_SKILLED', 'SKILLED', 'HIGHLY_SKILLED']).optional().or(z.literal('')),
+  categoryId: z.string().optional().or(z.literal('')),
   duties: z.string().trim().max(1000).optional().or(z.literal('')),
   overtimeRateOverride: z.string().optional().or(z.literal('')),
   joiningDate: z.string().min(1, 'A joining date is required'),
@@ -101,6 +103,7 @@ function toPayload(values: FormValues, isEdit: boolean): Record<string, unknown>
     employeeTypeId: values.employeeTypeId,
     plant: values.plant || null,
     skillCategory: values.skillCategory || null,
+    categoryId: blank(values.categoryId),
     duties: blank(values.duties),
     overtimeRateOverride: values.overtimeRateOverride ? Number(values.overtimeRateOverride) : null,
     joiningDate: values.joiningDate,
@@ -174,6 +177,7 @@ export default function EmployeeFormPage() {
       salaryBasis: 'MONTHLY',
       employeeTypeId: '',
       plant: '',
+      categoryId: '',
       overtimeRateOverride: '',
       joiningDate: '',
       exitDate: '',
@@ -211,6 +215,7 @@ export default function EmployeeFormPage() {
       employeeTypeId: existing.employeeTypeId,
       plant: existing.plant ?? '',
       skillCategory: (existing.skillCategory as FormValues['skillCategory']) ?? '',
+      categoryId: existing.categoryId ?? '',
       duties: existing.duties ?? '',
       overtimeRateOverride: existing.overtimeRateOverride !== null ? String(existing.overtimeRateOverride) : '',
       joiningDate: existing.joiningDate,
@@ -280,7 +285,15 @@ export default function EmployeeFormPage() {
         : post<EmployeeDetail>('/employees', toPayload(values, false)),
     onSuccess: async (response, values) => {
       const employeeId = response.data.id ?? id
-      toast.success(isEdit ? 'Employee updated' : 'Employee created')
+      const sentForApproval = (response.data as { changeRequest?: { fields: string[] } | null }).changeRequest
+      if (sentForApproval) {
+        toast.success(
+          'Saved, and a change request sent',
+          `Changing ${sentForApproval.fields.join(', ')} needs an administrator's approval. It is applied once approved.`,
+        )
+      } else {
+        toast.success(isEdit ? 'Employee updated' : 'Employee created')
+      }
 
       // Just marked as left, or the exit date moved - judged against the record
       // as it was before this save.
@@ -364,6 +377,12 @@ export default function EmployeeFormPage() {
       />
 
       <form onSubmit={handleSubmit((values) => mutation.mutate(values))} className="stack" noValidate>
+        {isEdit && teamOnly ? (
+          <div className="alert alert-info">
+            You can fill in any detail that is still empty. A detail that already has a value is changed by an
+            administrator: change it here and save, and the change is sent to an administrator for approval.
+          </div>
+        ) : null}
         <Card title="Personal information">
           <div className="grid grid-2">
             {!isEdit ? (
@@ -433,14 +452,17 @@ export default function EmployeeFormPage() {
           </div>
         </Card>
 
-        <Card title="Location & employment type" description="Where this employee works, and the categories that drive overtime and pay rules.">
+        <Card title="Employment type & category" description="The categories that drive overtime and pay rules, and what the Letter of Appointment prints.">
           <div className="grid grid-2">
-            <Field label="Location" htmlFor="locationId">
-              <LocationSelector
-                id="locationId"
-                value={watch('locationId') ?? ''}
-                onChange={(value) => setValue('locationId', value)}
-                includeAll={false}
+            <Field
+              label="Category"
+              htmlFor="categoryId"
+              hint="Printed as the Designation on the Letter of Appointment. Manage the list under Organization."
+            >
+              <EmployeeCategorySelector
+                id="categoryId"
+                value={watch('categoryId') ?? ''}
+                onChange={(value) => setValue('categoryId', value, { shouldDirty: true })}
               />
             </Field>
 
@@ -501,20 +523,41 @@ export default function EmployeeFormPage() {
 
         <Card title="Employment">
           <div className="grid grid-2">
+            {/* Department, then one of its sections, then one of that section's locations. */}
             <Field label="Department" htmlFor="departmentId">
               <DepartmentSelector
                 id="departmentId"
                 value={watch('departmentId') ?? ''}
-                onChange={(value) => setValue('departmentId', value)}
+                onChange={(value) => {
+                  setValue('departmentId', value)
+                  setValue('designationId', '')
+                  setValue('locationId', '')
+                }}
                 includeAll={false}
               />
             </Field>
 
-            <Field label="Section" htmlFor="designationId">
+            <Field label="Section" htmlFor="designationId" hint={watch('departmentId') ? undefined : 'Choose the department first.'}>
               <DesignationSelector
                 id="designationId"
+                departmentId={watch('departmentId') || undefined}
+                disabled={!watch('departmentId')}
                 value={watch('designationId') ?? ''}
-                onChange={(value) => setValue('designationId', value)}
+                onChange={(value) => {
+                  setValue('designationId', value)
+                  setValue('locationId', '')
+                }}
+                includeAll={false}
+              />
+            </Field>
+
+            <Field label="Location" htmlFor="locationId" hint={watch('designationId') ? undefined : 'Choose the section first.'}>
+              <LocationSelector
+                id="locationId"
+                sectionId={watch('designationId') || undefined}
+                disabled={!watch('designationId')}
+                value={watch('locationId') ?? ''}
+                onChange={(value) => setValue('locationId', value)}
                 includeAll={false}
               />
             </Field>

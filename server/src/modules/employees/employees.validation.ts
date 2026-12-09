@@ -73,6 +73,8 @@ export const createEmployeeSchema = z
     employeeTypeId: employeeTypeIdSchema,
     plant: plantSchema.nullish(),
     skillCategory: skillCategorySchema.nullish(),
+    /** A category from the list an administrator manages; printed as the Designation on the Letter of Appointment. */
+    categoryId: z.string().uuid().nullish(),
     duties: z.string().trim().max(1000).nullish(),
     overtimeRateOverride: overtimeRateOverrideSchema.nullish(),
 
@@ -139,6 +141,7 @@ export const updateEmployeeSchema = z.object({
   employeeTypeId: employeeTypeIdSchema.optional(),
   plant: plantSchema.nullish(),
   skillCategory: skillCategorySchema.nullish(),
+  categoryId: z.string().uuid().nullish(),
   duties: z.string().trim().max(1000).nullish(),
   overtimeRateOverride: overtimeRateOverrideSchema.nullish(),
   joiningDate: isoDateSchema.optional(),
@@ -230,6 +233,15 @@ export const employeeIdParam = z.object({
 /** An employee id that must name a real record - `me` is not accepted. */
 export const uuidIdParam = z.object({ id: z.string().uuid('A valid employee id is required') })
 
+export const employeeChangeRequestListQuerySchema = z.object({
+  status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED']).optional(),
+  employeeId: z.string().uuid().optional(),
+})
+
+export const employeeChangeRequestDecisionSchema = z.object({
+  note: z.string().trim().max(300).nullish(),
+})
+
 export type CreateEmployeeInput = z.infer<typeof createEmployeeSchema>
 export type UpdateEmployeeInput = z.infer<typeof updateEmployeeSchema>
 export type UpdateOwnProfileInput = z.infer<typeof updateOwnProfileSchema>
@@ -238,3 +250,4 @@ export type AddressInput = z.infer<typeof addressUpsertSchema>
 export type EmergencyContactInput = z.infer<typeof emergencyContactUpsertSchema>
 export type JobHistoryInput = z.infer<typeof jobHistorySchema>
 export type ManagedSupervisorsInput = z.infer<typeof managedSupervisorsSchema>
+export type EmployeeChangeRequestListQuery = z.infer<typeof employeeChangeRequestListQuerySchema>

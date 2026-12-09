@@ -586,7 +586,7 @@ function ReportTab({ canManage, onDeducted }: { canManage: boolean; onDeducted: 
               <DepartmentMultiSelector id="tax-department" value={departmentIds} onChange={setDepartmentIds} />
             </Field>
             <Field label="Section" htmlFor="tax-section" hint="Leave on all to get a sheet for every department.">
-              <SectionMultiSelector id="tax-section" value={sectionIds} onChange={setSectionIds} />
+              <SectionMultiSelector departmentIds={departmentIds} id="tax-section" value={sectionIds} onChange={setSectionIds} />
             </Field>
             <Field label="Supply type" htmlFor="tax-supply-type" hint="Leave on all to get a sheet for every department.">
               <SupplyTypeMultiSelector id="tax-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />

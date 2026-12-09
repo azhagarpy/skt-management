@@ -561,12 +561,22 @@ export async function listItems(
   filters: ItemFilters & { page: number; pageSize: number },
   scope?: (startIndex: number) => ScopeClause,
   db: Queryable = pool,
-): Promise<{ rows: PayrollItemRow[]; total: number }> {
+): Promise<{ rows: PayrollItemRow[]; total: number; totals: PayrollItemTotalsRow }> {
   const { clause, params } = itemConditions(runId, organizationId, filters, scope)
 
-  const countRow = await queryOne<{ count: string }>(
+  // The count and the money totals of every item the filters match, across all
+  // pages, so a filtered list shows the totals of what it lists.
+  const countRow = await queryOne<{ count: string } & PayrollItemTotalsRow>(
     db,
-    `SELECT count(*)::text AS count FROM payroll_items i JOIN employees e ON e.id = i.employee_id WHERE ${clause}`,
+    `SELECT count(*)::text AS count,
+            coalesce(sum(i.gross_earnings), 0)::text   AS gross,
+            coalesce(sum(i.total_deductions), 0)::text AS deductions,
+            coalesce(sum(i.total_overtime), 0)::text   AS overtime,
+            coalesce(sum(i.total_credits), 0)::text    AS credits,
+            coalesce(sum(i.net_salary), 0)::text       AS net,
+            coalesce(sum(i.paid_amount), 0)::text      AS paid,
+            coalesce(sum(i.pending_amount), 0)::text   AS pending
+       FROM payroll_items i JOIN employees e ON e.id = i.employee_id WHERE ${clause}`,
     params,
   )
 
@@ -595,7 +605,30 @@ export async function listItems(
     [...params, filters.pageSize, offsetOf(filters.page, filters.pageSize)],
   )
 
-  return { rows, total: Number(countRow?.count ?? 0) }
+  const zero = '0'
+  return {
+    rows,
+    total: Number(countRow?.count ?? 0),
+    totals: {
+      gross: countRow?.gross ?? zero,
+      deductions: countRow?.deductions ?? zero,
+      overtime: countRow?.overtime ?? zero,
+      credits: countRow?.credits ?? zero,
+      net: countRow?.net ?? zero,
+      paid: countRow?.paid ?? zero,
+      pending: countRow?.pending ?? zero,
+    },
+  }
+}
+
+export interface PayrollItemTotalsRow {
+  gross: string
+  deductions: string
+  overtime: string
+  credits: string
+  net: string
+  paid: string
+  pending: string
 }
 
 /** Every item matching the filters that still has something to pay, across all pages. */

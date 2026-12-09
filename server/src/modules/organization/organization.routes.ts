@@ -9,12 +9,14 @@ import * as controller from './organization.controller.js'
 import {
   departmentSchema,
   designationSchema,
+  employeeCategorySchema,
   employeeTypeSchema,
   listQuerySchema,
   locationSchema,
   settingsUpsertSchema,
   updateDepartmentSchema,
   updateDesignationSchema,
+  updateEmployeeCategorySchema,
   updateEmployeeTypeSchema,
   updateLocationSchema,
   updateOrganizationSchema,
@@ -205,4 +207,41 @@ locationRouter.delete(
   requirePermissions(PERMISSIONS.LOCATION_MANAGE),
   validate({ params: idParam }),
   controller.deleteLocation,
+)
+
+// ---------------------------------------------------------------------------
+// Employee categories: managed by whoever manages supply types.
+// ---------------------------------------------------------------------------
+export const employeeCategoryRouter = Router()
+employeeCategoryRouter.use(authenticate)
+
+employeeCategoryRouter.get(
+  '/',
+  requirePermissions(PERMISSIONS.EMPLOYEE_TYPE_VIEW),
+  validate({ query: listQuerySchema }),
+  controller.listEmployeeCategories,
+)
+employeeCategoryRouter.post(
+  '/',
+  requirePermissions(PERMISSIONS.EMPLOYEE_TYPE_MANAGE),
+  validate({ body: employeeCategorySchema }),
+  controller.createEmployeeCategory,
+)
+employeeCategoryRouter.get(
+  '/:id',
+  requirePermissions(PERMISSIONS.EMPLOYEE_TYPE_VIEW),
+  validate({ params: idParam }),
+  controller.getEmployeeCategory,
+)
+employeeCategoryRouter.patch(
+  '/:id',
+  requirePermissions(PERMISSIONS.EMPLOYEE_TYPE_MANAGE),
+  validate({ params: idParam, body: updateEmployeeCategorySchema }),
+  controller.updateEmployeeCategory,
+)
+employeeCategoryRouter.delete(
+  '/:id',
+  requirePermissions(PERMISSIONS.EMPLOYEE_TYPE_MANAGE),
+  validate({ params: idParam }),
+  controller.deleteEmployeeCategory,
 )

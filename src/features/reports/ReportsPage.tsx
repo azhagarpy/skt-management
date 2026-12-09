@@ -523,6 +523,7 @@ export default function ReportsPage() {
           {report?.filters.includes('designationId') ? (
             <Field label="Section" htmlFor="report-section">
               <SectionMultiSelector
+                departmentIds={filters.departmentId ? filters.departmentId.split(',') : []}
                 id="report-section"
                 value={filters.designationId ? filters.designationId.split(',') : []}
                 onChange={(ids) => setFilter('designationId', ids.join(','))}

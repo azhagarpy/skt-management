@@ -232,6 +232,7 @@ export default function EmployeeDetailPage() {
               <DetailRow label="Blood group" value={data.bloodGroup ?? '—'} />
               <DetailRow label="Father's / Mother's name" value={data.parentName ?? '—'} />
               <DetailRow label="Category of skill" value={data.skillCategory ? humanise(data.skillCategory) : '—'} />
+              <DetailRow label="Category" value={data.categoryName ?? '—'} />
               <DetailRow label="Nature of duties" value={data.duties ?? '—'} />
               <DetailRow label="Mobile" value={data.mobileNumber ?? '—'} />
               <DetailRow label="Alternate number" value={data.alternateNumber ?? '—'} />

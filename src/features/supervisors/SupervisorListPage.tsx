@@ -147,7 +147,7 @@ export default function SupervisorListPage() {
             <DepartmentMultiSelector id="supervisor-department" value={departmentIds} onChange={setDepartmentIds} />
           </Field>
           <Field label="Section" htmlFor="supervisor-section">
-            <SectionMultiSelector id="supervisor-section" value={sectionIds} onChange={setSectionIds} />
+            <SectionMultiSelector departmentIds={departmentIds} id="supervisor-section" value={sectionIds} onChange={setSectionIds} />
           </Field>
           <Field label="Supply type" htmlFor="supervisor-supply-type">
             <SupplyTypeMultiSelector id="supervisor-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />

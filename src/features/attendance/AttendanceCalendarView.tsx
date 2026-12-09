@@ -1045,7 +1045,7 @@ export function AttendanceCalendarView({
           <DepartmentMultiSelector id="calendar-department" value={departmentIds} onChange={setDepartmentIds} />
         </Field>
         <Field label="Section" htmlFor="calendar-section">
-          <SectionMultiSelector id="calendar-section" value={sectionIds} onChange={setSectionIds} />
+          <SectionMultiSelector departmentIds={departmentIds} id="calendar-section" value={sectionIds} onChange={setSectionIds} />
         </Field>
         <Field label="Supply type" htmlFor="calendar-supply-type">
           <SupplyTypeMultiSelector id="calendar-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />

@@ -21,6 +21,8 @@ export type NotificationType =
   | 'ABSENCE_STREAK'
   | 'ATTENDANCE_CHANGE_REQUESTED'
   | 'ATTENDANCE_CHANGE_REVIEWED'
+  | 'EMPLOYEE_CHANGE_REQUESTED'
+  | 'EMPLOYEE_CHANGE_REVIEWED'
   | 'GENERAL'
 
 export interface NotificationInput {

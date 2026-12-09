@@ -44,6 +44,7 @@ export interface DesignationRow {
   id: string
   organization_id: string
   department_id: string | null
+  department_name?: string | null
   name: string
   code: string
   description: string | null
@@ -55,6 +56,11 @@ export interface DesignationRow {
 export interface LocationRow {
   id: string
   organization_id: string
+  /** The section the location belongs to; the section belongs to a department. */
+  section_id: string | null
+  section_name?: string | null
+  department_id?: string | null
+  department_name?: string | null
   name: string
   code: string
   address_line1: string | null
@@ -344,7 +350,11 @@ export async function listDesignations(
 
   return queryRows<DesignationRow>(
     db,
-    `SELECT g.*${countColumn} FROM designations g WHERE ${conditions.join(' AND ')} ORDER BY g.name ASC`,
+    `SELECT g.*, d.name AS department_name${countColumn}
+       FROM designations g
+       LEFT JOIN departments d ON d.id = g.department_id
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY d.name ASC NULLS LAST, g.name ASC`,
     params,
   )
 }
@@ -354,10 +364,14 @@ export async function findDesignation(
   organizationId: string,
   db: Queryable = pool,
 ): Promise<DesignationRow | null> {
-  return queryOne<DesignationRow>(db, 'SELECT * FROM designations WHERE id = $1 AND organization_id = $2', [
-    id,
-    organizationId,
-  ])
+  return queryOne<DesignationRow>(
+    db,
+    `SELECT g.*, d.name AS department_name
+       FROM designations g
+       LEFT JOIN departments d ON d.id = g.department_id
+      WHERE g.id = $1 AND g.organization_id = $2`,
+    [id, organizationId],
+  )
 }
 
 export async function insertDesignation(
@@ -390,11 +404,12 @@ export async function updateDesignation(
 ): Promise<DesignationRow | null> {
   const { assignments, params } = buildUpdate(updates, 3)
   if (assignments.length === 0) return findDesignation(id, organizationId, db)
-  return queryOne<DesignationRow>(
+  const updated = await queryOne<{ id: string }>(
     db,
-    `UPDATE designations SET ${assignments.join(', ')} WHERE id = $1 AND organization_id = $2 RETURNING *`,
+    `UPDATE designations SET ${assignments.join(', ')} WHERE id = $1 AND organization_id = $2 RETURNING id`,
     [id, organizationId, ...params],
   )
+  return updated ? findDesignation(id, organizationId, db) : null
 }
 
 export async function countEmployeesWithDesignation(id: string, db: Queryable = pool): Promise<number> {
@@ -403,6 +418,16 @@ export async function countEmployeesWithDesignation(id: string, db: Queryable = 
     'SELECT count(*)::text AS count FROM employees WHERE designation_id = $1',
     [id],
   )
+  return Number(row?.count ?? 0)
+}
+
+export async function countLocationsInSection(id: string, db: Queryable = pool): Promise<number> {
+  const row = await queryOne<{ count: string }>(db, 'SELECT count(*)::text AS count FROM locations WHERE section_id = $1', [id])
+  return Number(row?.count ?? 0)
+}
+
+export async function countSectionsInDepartment(id: string, db: Queryable = pool): Promise<number> {
+  const row = await queryOne<{ count: string }>(db, 'SELECT count(*)::text AS count FROM designations WHERE department_id = $1', [id])
   return Number(row?.count ?? 0)
 }
 
@@ -438,7 +463,12 @@ export async function listLocations(
 
   return queryRows<LocationRow>(
     db,
-    `SELECT l.*${countColumn} FROM locations l WHERE ${conditions.join(' AND ')} ORDER BY l.name ASC`,
+    `SELECT l.*, g.name AS section_name, g.department_id, d.name AS department_name${countColumn}
+       FROM locations l
+       LEFT JOIN designations g ON g.id = l.section_id
+       LEFT JOIN departments d ON d.id = g.department_id
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY d.name ASC NULLS LAST, g.name ASC NULLS LAST, l.name ASC`,
     params,
   )
 }
@@ -448,17 +478,22 @@ export async function findLocation(
   organizationId: string,
   db: Queryable = pool,
 ): Promise<LocationRow | null> {
-  return queryOne<LocationRow>(db, 'SELECT * FROM locations WHERE id = $1 AND organization_id = $2', [
-    id,
-    organizationId,
-  ])
+  return queryOne<LocationRow>(
+    db,
+    `SELECT l.*, g.name AS section_name, g.department_id, d.name AS department_name
+       FROM locations l
+       LEFT JOIN designations g ON g.id = l.section_id
+       LEFT JOIN departments d ON d.id = g.department_id
+      WHERE l.id = $1 AND l.organization_id = $2`,
+    [id, organizationId],
+  )
 }
 
 export async function insertLocation(values: Record<string, unknown>, db: Queryable = pool): Promise<LocationRow> {
   const row = await queryOne<LocationRow>(
     db,
-    `INSERT INTO locations (organization_id, name, code, address_line1, address_line2, city, state, country, pincode, timezone, is_active)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+    `INSERT INTO locations (organization_id, name, code, address_line1, address_line2, city, state, country, pincode, timezone, is_active, section_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
      RETURNING *`,
     [
       values.organization_id,
@@ -472,6 +507,7 @@ export async function insertLocation(values: Record<string, unknown>, db: Querya
       values.pincode ?? null,
       values.timezone ?? null,
       values.is_active ?? true,
+      values.section_id ?? null,
     ],
   )
   return row as LocationRow
@@ -485,11 +521,12 @@ export async function updateLocation(
 ): Promise<LocationRow | null> {
   const { assignments, params } = buildUpdate(updates, 3)
   if (assignments.length === 0) return findLocation(id, organizationId, db)
-  return queryOne<LocationRow>(
+  const updated = await queryOne<{ id: string }>(
     db,
-    `UPDATE locations SET ${assignments.join(', ')} WHERE id = $1 AND organization_id = $2 RETURNING *`,
+    `UPDATE locations SET ${assignments.join(', ')} WHERE id = $1 AND organization_id = $2 RETURNING id`,
     [id, organizationId, ...params],
   )
+  return updated ? findLocation(id, organizationId, db) : null
 }
 
 export async function countEmployeesAtLocation(id: string, db: Queryable = pool): Promise<number> {
@@ -503,6 +540,102 @@ export async function countEmployeesAtLocation(id: string, db: Queryable = pool)
 
 export async function deleteLocation(id: string, organizationId: string, db: Queryable = pool): Promise<boolean> {
   const result = await db.query('DELETE FROM locations WHERE id = $1 AND organization_id = $2', [id, organizationId])
+  return (result.rowCount ?? 0) > 0
+}
+
+// ---------------------------------------------------------------------------
+// Employee categories
+// ---------------------------------------------------------------------------
+
+export interface EmployeeCategoryRow {
+  id: string
+  organization_id: string
+  name: string
+  code: string
+  description: string | null
+  display_order: number
+  is_active: boolean
+  employee_count?: string
+}
+
+export async function listEmployeeCategories(
+  organizationId: string,
+  filters: { search?: string; isActive?: boolean },
+  db: Queryable = pool,
+): Promise<EmployeeCategoryRow[]> {
+  const conditions = ['c.organization_id = $1']
+  const params: unknown[] = [organizationId]
+  if (filters.search) {
+    params.push(`%${filters.search}%`)
+    conditions.push(`(c.name ILIKE $${params.length} OR c.code ILIKE $${params.length})`)
+  }
+  if (filters.isActive !== undefined) {
+    params.push(filters.isActive)
+    conditions.push(`c.is_active = $${params.length}`)
+  }
+  return queryRows<EmployeeCategoryRow>(
+    db,
+    `SELECT c.*, (SELECT count(*)::text FROM employees e WHERE e.category_id = c.id) AS employee_count
+       FROM employee_categories c
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY c.display_order, c.name`,
+    params,
+  )
+}
+
+export async function findEmployeeCategory(
+  id: string,
+  organizationId: string,
+  db: Queryable = pool,
+): Promise<EmployeeCategoryRow | null> {
+  return queryOne<EmployeeCategoryRow>(db, 'SELECT * FROM employee_categories WHERE id = $1 AND organization_id = $2', [
+    id,
+    organizationId,
+  ])
+}
+
+export async function insertEmployeeCategory(
+  values: Record<string, unknown>,
+  db: Queryable = pool,
+): Promise<EmployeeCategoryRow> {
+  const row = await queryOne<EmployeeCategoryRow>(
+    db,
+    `INSERT INTO employee_categories (organization_id, name, code, description, display_order, is_active)
+     VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+    [
+      values.organization_id,
+      values.name,
+      values.code,
+      values.description ?? null,
+      values.display_order ?? 0,
+      values.is_active ?? true,
+    ],
+  )
+  return row as EmployeeCategoryRow
+}
+
+export async function updateEmployeeCategory(
+  id: string,
+  organizationId: string,
+  updates: Record<string, unknown>,
+  db: Queryable = pool,
+): Promise<EmployeeCategoryRow | null> {
+  const { assignments, params } = buildUpdate(updates, 3)
+  if (assignments.length === 0) return findEmployeeCategory(id, organizationId, db)
+  return queryOne<EmployeeCategoryRow>(
+    db,
+    `UPDATE employee_categories SET ${assignments.join(', ')} WHERE id = $1 AND organization_id = $2 RETURNING *`,
+    [id, organizationId, ...params],
+  )
+}
+
+export async function countEmployeesInCategory(id: string, db: Queryable = pool): Promise<number> {
+  const row = await queryOne<{ count: string }>(db, 'SELECT count(*)::text AS count FROM employees WHERE category_id = $1', [id])
+  return Number(row?.count ?? 0)
+}
+
+export async function deleteEmployeeCategory(id: string, organizationId: string, db: Queryable = pool): Promise<boolean> {
+  const result = await db.query('DELETE FROM employee_categories WHERE id = $1 AND organization_id = $2', [id, organizationId])
   return (result.rowCount ?? 0) > 0
 }
 

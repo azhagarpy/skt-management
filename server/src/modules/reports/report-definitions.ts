@@ -669,7 +669,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
   {
     key: 'salary-register',
     name: 'Salary Register',
-    description: `The full payroll register for a month, split by category. ${PAY_CATEGORIES_NOTE} Working Days are the days worked, holidays worked included. Eligible Holidays are the holidays that earn holiday pay: those rested on and not lost to leave on both sides, and those worked. Holiday Wages is their holiday pay, without the components left out of holiday pay (Special Allowance) - for a holiday worked, on top of the day's work counted in Working Days - and is part of gross earnings.`,
+    description: `The full payroll register for a month, split by category. ${PAY_CATEGORIES_NOTE} Working Days are the days worked, holidays worked included, and Working Days Wages their pay (gross earnings less Holiday Wages). A holiday worked counts one day in Working Days and one in Eligible Holidays; a holiday not worked counts only in Eligible Holidays, and only when it earns holiday pay (not lost to leave on both sides). Holiday Wages is their holiday pay, without the components left out of holiday pay (Special Allowance) - for a holiday worked, on top of the day's work counted in Working Days - and is part of gross earnings.`,
     category: 'PAYROLL',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
@@ -683,6 +683,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
       ...EMPLOYEE_COLUMNS,
       { key: 'paid_days', label: 'Paid Days', format: 'days', total: true },
       { key: 'working_days', label: 'Working Days', format: 'days', total: true },
+      { key: 'working_days_wages', label: 'Working Days Wages', format: 'currency', total: true },
       { key: 'eligible_holidays', label: 'Eligible Holidays', format: 'days', total: true },
       { key: 'holiday_wages', label: 'Holiday Wages', format: 'currency', total: true },
       ...PAY_CATEGORY_COLUMNS,
@@ -1120,6 +1121,60 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     `,
     monthColumn: true,
     orderBy: 'r.year, r.month, i.employee_code',
+  },
+  {
+    key: 'pf-reimbursement-report',
+    name: 'PF Reimbursement Report (12% + 12% + 1%)',
+    description:
+      "The provident fund to be reimbursed for a month: the employee's 12%, the employer's 12% (EPS and EPF together) and 1% more on the PF covered amount, 25% in all. The 12% shares are the contributions payroll worked out; the 1% is rounded to the nearest rupee, as PF amounts are.",
+    category: 'STATUTORY',
+    permission: PERMISSIONS.REPORT_VIEW_ALL,
+    employeeAlias: 'e',
+    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'payrollRunId'],
+    requiredOneOf: [
+      ['year', 'month'],
+      ['fromMonth', 'toMonth'],
+    ],
+    columns: [
+      ...EMPLOYEE_COLUMNS,
+      { key: 'pf_number', label: 'PF Number', format: 'text' },
+      { key: 'pf_name', label: 'Name (as per PF)', format: 'text' },
+      { key: 'pf_covered_amount', label: 'PF Covered Amount', format: 'currency', total: true },
+      { key: 'employee_contribution', label: 'Employee 12%', format: 'currency', total: true },
+      { key: 'employer_contribution', label: 'Employer 12%', format: 'currency', total: true },
+      { key: 'extra_contribution', label: 'Additional 1%', format: 'currency', total: true },
+      { key: 'total_contribution', label: 'Total 25%', format: 'currency', total: true },
+    ],
+    sql: `
+      SELECT report_month, employee_code, employee_name, department_name, designation_name,
+             pf_number, pf_name, pf_covered_amount, employee_contribution, employer_contribution,
+             extra_contribution,
+             employee_contribution + employer_contribution + extra_contribution AS total_contribution
+        FROM (
+          SELECT to_char(make_date(r.year, r.month, 1), 'Mon YYYY') AS report_month,
+                 r.year, r.month,
+                 i.employee_code,
+                 i.employee_name,
+                 i.department_name,
+                 i.designation_name,
+                 coalesce(pf.pf_member_id, pf.uan_number) AS pf_number,
+                 coalesce(pf.pf_name, i.employee_name) AS pf_name,
+                 i.pf_wage AS pf_covered_amount,
+                 coalesce((SELECT sum(c.amount) FROM payroll_item_components c
+                            WHERE c.payroll_item_id = i.id AND c.component_code = 'PF_EMPLOYEE'), 0) AS employee_contribution,
+                 coalesce((SELECT sum(c.amount) FROM payroll_item_components c
+                            WHERE c.payroll_item_id = i.id
+                              AND c.component_code IN ('PF_EMPLOYER_EPS', 'PF_EMPLOYER_EPF')), 0) AS employer_contribution,
+                 round(i.pf_wage * 0.01) AS extra_contribution
+            FROM payroll_items i
+            JOIN payroll_runs r ON r.id = i.payroll_run_id
+            JOIN employees e ON e.id = i.employee_id
+            LEFT JOIN employee_pf_details pf ON pf.employee_id = i.employee_id
+           WHERE {{scope}} {{filters}} AND i.pf_wage > 0
+        ) pf_rows
+    `,
+    monthColumn: true,
+    orderBy: 'year, month, employee_code',
   },
   {
     key: 'esi-report',

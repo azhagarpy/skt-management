@@ -8,12 +8,14 @@ import * as service from './organization.service.js'
 import type {
   DepartmentInput,
   DesignationInput,
+  EmployeeCategoryInput,
   EmployeeTypeInput,
   ListQuery,
   LocationInput,
   SettingsUpsertInput,
   UpdateDepartmentInput,
   UpdateDesignationInput,
+  UpdateEmployeeCategoryInput,
   UpdateEmployeeTypeInput,
   UpdateLocationInput,
   UpdateOrganizationInput,
@@ -218,4 +220,37 @@ export const upsertSettings = asyncHandler(async (req: Request, res: Response) =
     auditContextFrom(req),
   )
   return sendSuccess(res, data, 'Settings saved successfully')
+})
+
+export const listEmployeeCategories = asyncHandler(async (req: Request, res: Response) => {
+  const auth = requireAuth(req)
+  return sendSuccess(res, await service.listEmployeeCategories(auth.organizationId, req.query as unknown as ListQuery))
+})
+
+export const getEmployeeCategory = asyncHandler(async (req: Request, res: Response) => {
+  const auth = requireAuth(req)
+  return sendSuccess(res, await service.getEmployeeCategory(auth.organizationId, req.params.id as string))
+})
+
+export const createEmployeeCategory = asyncHandler(async (req: Request, res: Response) => {
+  const auth = requireAuth(req)
+  const data = await service.createEmployeeCategory(auth.organizationId, req.body as EmployeeCategoryInput, auditContextFrom(req))
+  return sendCreated(res, data, 'Category created successfully')
+})
+
+export const updateEmployeeCategory = asyncHandler(async (req: Request, res: Response) => {
+  const auth = requireAuth(req)
+  const data = await service.updateEmployeeCategory(
+    auth.organizationId,
+    req.params.id as string,
+    req.body as UpdateEmployeeCategoryInput,
+    auditContextFrom(req),
+  )
+  return sendSuccess(res, data, 'Category updated successfully')
+})
+
+export const deleteEmployeeCategory = asyncHandler(async (req: Request, res: Response) => {
+  const auth = requireAuth(req)
+  await service.deleteEmployeeCategory(auth.organizationId, req.params.id as string, auditContextFrom(req))
+  return sendNoContent(res, 'Category deleted successfully')
 })

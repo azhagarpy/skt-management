@@ -191,6 +191,8 @@ payrollRouter.get(
       pageSize: result.pageSize,
       total: result.total,
       totalPages: result.totalPages,
+      // Over every item the filters match, not just this page.
+      totals: result.totals,
     })
   }),
 )

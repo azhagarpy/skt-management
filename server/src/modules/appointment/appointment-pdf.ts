@@ -198,7 +198,7 @@ export function drawAppointmentLetter(doc: Pdf, data: AppointmentLetterData): vo
 
   doc.font('Helvetica').fontSize(10).fillColor(COLOR.ink)
   doc.text(
-    `Dear ${data.employeeName}, we are pleased to appoint you on the terms set out below. This letter is issued under the Code on Social Security, 2020 and the rules made under it.`,
+    `Dear ${data.employeeName}, we are pleased to appoint you on the terms set out below. This letter is issued under the Code on Social Security, 2026 and the rules made under it.`,
     PAGE.left,
     y,
     { width: PAGE.width, align: 'justify', lineGap: 3 },

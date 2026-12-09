@@ -21,7 +21,7 @@ import {
 } from '../../components/ui'
 import { DataTable, type Column } from '../../components/tables/DataTable'
 import { DepartmentMultiSelector, SectionMultiSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
-import type { PayrollItem, PayrollRun } from '../../types/api'
+import type { PayrollItem, PayrollItemTotals, PayrollRun } from '../../types/api'
 
 /**
  * Salary payments (plan sections 29 and 30).
@@ -111,6 +111,10 @@ export default function PaymentsPage() {
 
   const items = itemsQuery.data?.data ?? []
   const meta = itemsQuery.data?.meta
+
+  // With any filter on, the totals are those of the employees the filters match.
+  const filtered = Boolean(search.trim() || departmentIds.length || sectionIds.length || supplyTypeIds.length || paymentStatus)
+  const listTotals = meta?.totals as PayrollItemTotals | undefined
 
   const toggle = (item: PayrollItem): void => {
     setSelected((current) => {
@@ -229,9 +233,18 @@ export default function PaymentsPage() {
         <>
           {activeRun ? (
             <div className="grid grid-4">
-              <StatTile label="Net payable" value={formatCurrency(activeRun.totalNet)} sublabel={activeRun.monthLabel} tone="accent" />
-              <StatTile label="Paid" value={formatCurrency(activeRun.totalPaid)} tone="success" />
-              <StatTile label="Pending" value={formatCurrency(activeRun.totalPending)} tone={activeRun.totalPending > 0 ? 'warning' : 'neutral'} />
+              <StatTile
+                label="Net payable"
+                value={formatCurrency(filtered && listTotals ? listTotals.net : activeRun.totalNet)}
+                sublabel={filtered && listTotals ? `${activeRun.monthLabel} · ${meta?.total ?? 0} matching the filters` : activeRun.monthLabel}
+                tone="accent"
+              />
+              <StatTile label="Paid" value={formatCurrency(filtered && listTotals ? listTotals.paid : activeRun.totalPaid)} tone="success" />
+              <StatTile
+                label="Pending"
+                value={formatCurrency(filtered && listTotals ? listTotals.pending : activeRun.totalPending)}
+                tone={(filtered && listTotals ? listTotals.pending : activeRun.totalPending) > 0 ? 'warning' : 'neutral'}
+              />
               <StatTile label="Selected" value={formatCurrency(selectedTotal)} sublabel={`${selected.size} employee(s)`} tone="info" />
             </div>
           ) : null}
@@ -262,7 +275,7 @@ export default function PaymentsPage() {
                 <DepartmentMultiSelector id="payment-department" value={departmentIds} onChange={setDepartmentIds} />
               </Field>
               <Field label="Section" htmlFor="payment-section">
-                <SectionMultiSelector id="payment-section" value={sectionIds} onChange={setSectionIds} />
+                <SectionMultiSelector departmentIds={departmentIds} id="payment-section" value={sectionIds} onChange={setSectionIds} />
               </Field>
               <Field label="Supply type" htmlFor="payment-supply-type">
                 <SupplyTypeMultiSelector id="payment-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />

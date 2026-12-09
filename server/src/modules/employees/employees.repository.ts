@@ -39,6 +39,7 @@ export interface EmployeeRow {
   employee_type_code: string | null
   plant: string | null
   skill_category: string | null
+  category_id: string | null
   duties: string | null
   overtime_rate_override_minor: number | null
   joining_date: string
@@ -51,6 +52,7 @@ export interface EmployeeRow {
 }
 
 export interface EmployeeListRow extends EmployeeRow {
+  category_name: string | null
   department_name: string | null
   designation_name: string | null
   location_name: string | null
@@ -74,7 +76,8 @@ const LIST_COLUMNS = `
   u.role  AS user_role,
   u.status AS user_status,
   t.name AS employee_type_name,
-  t.code AS employee_type_code
+  t.code AS employee_type_code,
+  ec.name AS category_name
 `
 
 const LIST_JOINS = `
@@ -86,6 +89,7 @@ const LIST_JOINS = `
   LEFT JOIN employees    mg ON mg.id = e.manager_id
   LEFT JOIN users        u ON u.id = e.user_id
   LEFT JOIN employee_types t ON t.id = e.employee_type_id
+  LEFT JOIN employee_categories ec ON ec.id = e.category_id
 `
 
 const SORTABLE_COLUMNS: Record<string, string> = {
@@ -206,10 +210,10 @@ export async function insertEmployee(values: Record<string, unknown>, db: Querya
        mobile_number, alternate_number, department_id, designation_id, location_id,
        supervisor_id, is_supervisor, employment_type, employment_status, salary_basis,
        employee_type_id, plant, skill_category, duties, overtime_rate_override_minor,
-       joining_date, confirmation_date, created_by, updated_by, manager_id, is_manager
+       joining_date, confirmation_date, created_by, updated_by, manager_id, is_manager, category_id
      ) VALUES (
        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-       $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $31, $32, $33
+       $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $31, $32, $33, $34
      ) RETURNING *`,
     [
       values.organization_id,
@@ -245,6 +249,7 @@ export async function insertEmployee(values: Record<string, unknown>, db: Querya
       values.created_by ?? null,
       values.manager_id ?? null,
       values.is_manager ?? false,
+      values.category_id ?? null,
     ],
   )
   return row as EmployeeRow

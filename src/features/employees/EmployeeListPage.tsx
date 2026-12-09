@@ -1,15 +1,16 @@
 import { useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, Plus, Upload } from 'lucide-react'
 import { download, getWithMeta, upload } from '../../lib/api'
 import { formatDate } from '../../lib/format'
 import { useAuth } from '../../app/providers/AuthProvider'
-import { Avatar, Badge, Button, Card, Field, Modal, PageHeader, Pagination, ProgressBar, SearchInput, Select, StatusBadge } from '../../components/ui'
+import { Avatar, Badge, Button, Card, Field, Modal, PageHeader, Pagination, ProgressBar, SearchInput, Select, StatusBadge, Tabs } from '../../components/ui'
 import { useToast } from '../../app/providers/ToastProvider'
 import { DataTable, type Column } from '../../components/tables/DataTable'
 import { DepartmentMultiSelector, SectionMultiSelector, SupervisorSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
 import type { EmployeeSummary } from '../../types/api'
+import { EmployeeChangeRequestsPanel } from './EmployeeChangeRequests'
 
 /**
  * The employee directory.
@@ -36,6 +37,10 @@ export default function EmployeeListPage() {
   const { can } = useAuth()
   const toast = useToast()
   const queryClient = useQueryClient()
+  // `?view=requests` opens the change requests, where notifications link.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const canSeeRequests = can('employee.update') || can('employee.update.team')
+  const view = canSeeRequests && searchParams.get('view') === 'requests' ? 'requests' : 'list'
 
   // Bulk import. The file is previewed before anything is written, so every
   // bad row can be fixed in one pass rather than one upload per mistake.
@@ -224,6 +229,24 @@ export default function EmployeeListPage() {
         }
       />
 
+      {canSeeRequests ? (
+        <Tabs
+          tabs={[
+            { key: 'list', label: 'Employees' },
+            { key: 'requests', label: 'Change requests' },
+          ]}
+          active={view}
+          onChange={(next) => setSearchParams(next === 'requests' ? { view: 'requests' } : {}, { replace: true })}
+        />
+      ) : null}
+
+      {view === 'requests' ? (
+        <Card padded={false}>
+          <EmployeeChangeRequestsPanel />
+        </Card>
+      ) : null}
+
+      <div hidden={view === 'requests'}>
       <Card padded={false}>
         <div className="filter-bar">
           <SearchInput value={search} onChange={resetToFirstPage(setSearch)} placeholder="Name, code, email or phone" />
@@ -232,7 +255,7 @@ export default function EmployeeListPage() {
             <DepartmentMultiSelector id="filter-department" value={departmentIds} onChange={resetToFirstPage(setDepartmentIds)} />
           </Field>
           <Field label="Section" htmlFor="filter-section">
-            <SectionMultiSelector id="filter-section" value={sectionIds} onChange={resetToFirstPage(setSectionIds)} />
+            <SectionMultiSelector departmentIds={departmentIds} id="filter-section" value={sectionIds} onChange={resetToFirstPage(setSectionIds)} />
           </Field>
           <Field label="Supply type" htmlFor="filter-supply-type">
             <SupplyTypeMultiSelector id="filter-supply-type" value={supplyTypeIds} onChange={resetToFirstPage(setSupplyTypeIds)} />
@@ -287,6 +310,7 @@ export default function EmployeeListPage() {
           />
         ) : null}
       </Card>
+      </div>
 
       <input
         ref={importFileRef}

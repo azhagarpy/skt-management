@@ -218,6 +218,7 @@ export default function LeavePage() {
               </Field>
               <Field label="Section" htmlFor="leave-section">
                 <SectionMultiSelector
+                  departmentIds={departmentIds}
                   id="leave-section"
                   value={sectionIds}
                   onChange={(ids) => {

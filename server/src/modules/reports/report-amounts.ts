@@ -338,27 +338,27 @@ export interface RegisterHolidayInput {
  *
  *  - Working days: every day worked, a holiday worked included; a half day is
  *    half a day worked.
- *  - Eligible holidays: the holidays that earn holiday pay - each one rested on
- *    and not forfeited by leave on both sides, and each one worked on a holiday
- *    that pays extra for it (half a holiday worked earns half).
+ *  - Eligible holidays: each holiday worked (half a holiday worked counts
+ *    half), and each holiday rested on that earns holiday pay - not forfeited
+ *    by leave on both sides.
  *  - Holiday wages: that holiday pay, without the components left out of
  *    holiday pay (Special Allowance) - the rested holidays at the day rate
  *    proration uses, plus the Holiday Work Pay payroll added.
  *
- * A worked holiday counts both as a working day and as an eligible holiday,
- * because it is paid as both: the day's work with every component, and the
- * holiday without the components left out of holiday pay.
+ * A worked holiday counts one day in Working Days and one day in Eligible
+ * Holidays: it is the day's work, and it is the holiday. A holiday not worked
+ * counts only in Eligible Holidays, and only when it is eligible.
  */
 export function registerHolidayFigures(input: RegisterHolidayInput): {
   workingDays: number
   eligibleHolidays: number
   holidayWagesMinor: Minor
 } {
-  let workedWithExtraPay = 0
+  let holidaysWorked = 0
   for (const day of input.days) {
-    if (!day.isEmployed || day.dayKind !== 'HOLIDAY' || !day.holidayExtraPay) continue
-    if (day.status === 'PRESENT') workedWithExtraPay += 1
-    else if (day.status === 'HALF_DAY_LEAVE') workedWithExtraPay += 0.5
+    if (!day.isEmployed || day.dayKind !== 'HOLIDAY') continue
+    if (day.status === 'PRESENT') holidaysWorked += 1
+    else if (day.status === 'HALF_DAY_LEAVE') holidaysWorked += 0.5
   }
 
   const restedPayMinor =
@@ -374,7 +374,7 @@ export function registerHolidayFigures(input: RegisterHolidayInput): {
 
   return {
     workingDays: roundDays(input.presentDays + input.halfDayLeaveDays * 0.5),
-    eligibleHolidays: roundDays(input.restedHolidays + workedWithExtraPay),
+    eligibleHolidays: roundDays(input.restedHolidays + holidaysWorked),
     holidayWagesMinor: restedPayMinor + input.holidayExtraPayMinor,
   }
 }
@@ -429,11 +429,15 @@ export async function addRegisterHolidayFigures(organizationId: string, rows: Re
       payableDaysBasis: Number(row.payable_days_basis ?? 0),
     })
 
+    const holidayWages = toMajor(figures.holidayWagesMinor)
     const visible: ReportRow = {
       ...row,
       working_days: figures.workingDays,
+      // Gross is the pay for the days worked and the holiday wages, so the
+      // working days' pay is what gross has beyond the holiday wages.
+      working_days_wages: toMajor(toMinor(row.gross_earnings as string) - figures.holidayWagesMinor),
       eligible_holidays: figures.eligibleHolidays,
-      holiday_wages: toMajor(figures.holidayWagesMinor),
+      holiday_wages: holidayWages,
     }
     for (const key of REGISTER_WORKING_FIELDS) delete visible[key]
     result.push(visible)

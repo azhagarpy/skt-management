@@ -348,7 +348,7 @@ export default function BonusesPage() {
             <DepartmentMultiSelector id="bonus-department-filter" value={departmentFilter} onChange={setDepartmentFilter} />
           </Field>
           <Field label="Section" htmlFor="bonus-section-filter">
-            <SectionMultiSelector id="bonus-section-filter" value={sectionFilter} onChange={setSectionFilter} />
+            <SectionMultiSelector departmentIds={departmentFilter} id="bonus-section-filter" value={sectionFilter} onChange={setSectionFilter} />
           </Field>
           <Field label="Supply type" htmlFor="bonus-supply-type-filter">
             <SupplyTypeMultiSelector id="bonus-supply-type-filter" value={supplyTypeFilter} onChange={setSupplyTypeFilter} />
@@ -768,7 +768,7 @@ function EmployeePicker({
             onChange={(event) => setSearch(event.target.value)}
           />
           <DepartmentMultiSelector value={departmentIds} onChange={setDepartmentIds} />
-          <SectionMultiSelector value={sectionIds} onChange={setSectionIds} />
+          <SectionMultiSelector departmentIds={departmentIds} value={sectionIds} onChange={setSectionIds} />
           <SupplyTypeMultiSelector value={supplyTypeIds} onChange={setSupplyTypeIds} />
         </div>
 
@@ -932,7 +932,7 @@ function BonusStatementTab({ years }: { years: number[] }) {
               <DepartmentMultiSelector id="statement-department" value={departmentIds} onChange={setDepartmentIds} />
             </Field>
             <Field label="Section" htmlFor="statement-section">
-              <SectionMultiSelector id="statement-section" value={sectionIds} onChange={setSectionIds} />
+              <SectionMultiSelector departmentIds={departmentIds} id="statement-section" value={sectionIds} onChange={setSectionIds} />
             </Field>
             <Field label="Supply type" htmlFor="statement-supply-type">
               <SupplyTypeMultiSelector id="statement-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />

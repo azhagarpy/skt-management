@@ -20,6 +20,11 @@ import {
   scopeClause,
   type EmployeeScope,
 } from './employee-access.js'
+import {
+  createEmployeeChangeRequest,
+  splitTeamUpdate,
+  type EmployeeChangeRequestSummary,
+} from './employee-change-requests.js'
 import type {
   AddressInput,
   CreateEmployeeInput,
@@ -167,6 +172,8 @@ export function presentEmployeeSummary(row: repository.EmployeeListRow) {
     employeeTypeName: row.employee_type_name,
     employeeTypeCode: row.employee_type_code,
     plant: row.plant,
+    categoryId: row.category_id,
+    categoryName: row.category_name,
     overtimeRateOverride: row.overtime_rate_override_minor === null ? null : toMajor(row.overtime_rate_override_minor),
     joiningDate: row.joining_date,
     exitDate: row.exit_date,
@@ -412,6 +419,7 @@ async function assertReferencesExist(
     departmentId?: string | null
     designationId?: string | null
     locationId?: string | null
+    categoryId?: string | null
     supervisorId?: string | null
     managerId?: string | null
   },
@@ -421,6 +429,7 @@ async function assertReferencesExist(
     { table: 'departments', id: input.departmentId, label: 'Department' },
     { table: 'designations', id: input.designationId, label: 'Section' },
     { table: 'locations', id: input.locationId, label: 'Location' },
+    { table: 'employee_categories', id: input.categoryId, label: 'Category' },
   ]
 
   for (const check of checks) {
@@ -451,6 +460,39 @@ async function assertReferencesExist(
     )
     if (!manager) throw ApiError.badRequest('The selected manager does not exist')
     if (!manager.is_manager) throw ApiError.businessRule('The selected employee is not marked as a manager')
+  }
+}
+
+/**
+ * The organization is a hierarchy - department, then section, then location -
+ * so an employee's section must be one of their department's, and their
+ * location one of their section's. A section or location not yet placed in the
+ * hierarchy (data from before it existed) is let through.
+ */
+export async function assertPlacementConsistent(
+  organizationId: string,
+  placement: { departmentId: string | null; designationId: string | null; locationId: string | null },
+  db: Queryable,
+): Promise<void> {
+  if (placement.designationId) {
+    const section = await queryOne<{ department_id: string | null }>(
+      db,
+      'SELECT department_id FROM designations WHERE id = $1 AND organization_id = $2',
+      [placement.designationId, organizationId],
+    )
+    if (section?.department_id && section.department_id !== placement.departmentId) {
+      throw ApiError.businessRule('The selected section is not in the selected department')
+    }
+  }
+  if (placement.locationId) {
+    const location = await queryOne<{ section_id: string | null }>(
+      db,
+      'SELECT section_id FROM locations WHERE id = $1 AND organization_id = $2',
+      [placement.locationId, organizationId],
+    )
+    if (location?.section_id && location.section_id !== placement.designationId) {
+      throw ApiError.businessRule('The selected location is not in the selected section')
+    }
   }
 }
 
@@ -489,6 +531,15 @@ export async function createEmployee(auth: AuthContext, input: CreateEmployeeInp
   return withTransaction(async (tx) => {
     if (scope === 'TEAM') await assertSupervisorOnTeam(auth, input.supervisorId as string, tx)
     await assertReferencesExist(auth.organizationId, input, tx)
+    await assertPlacementConsistent(
+      auth.organizationId,
+      {
+        departmentId: input.departmentId ?? null,
+        designationId: input.designationId ?? null,
+        locationId: input.locationId ?? null,
+      },
+      tx,
+    )
 
     const duplicate = await repository.findEmployeeByCode(input.employeeCode, auth.organizationId, tx)
     if (duplicate) throw ApiError.conflict('An employee with this code already exists')
@@ -553,6 +604,7 @@ export async function createEmployee(auth: AuthContext, input: CreateEmployeeInp
         employee_type_id: input.employeeTypeId,
         plant: input.plant ?? null,
         skill_category: input.skillCategory ?? null,
+        category_id: input.categoryId ?? null,
         duties: input.duties ?? null,
         overtime_rate_override_minor: input.overtimeRateOverride == null ? null : toMinor(input.overtimeRateOverride),
         joining_date: input.joiningDate,
@@ -654,6 +706,23 @@ export async function updateEmployee(
     const existing = await repository.findEmployeeById(employeeId, auth.organizationId, tx)
     if (!existing) throw ApiError.notFound('Employee')
 
+    // A supervisor or manager fills in what is empty; a detail that already
+    // has a value is changed only by an administrator. Those changes are taken
+    // out of the update and sent to an administrator as a request.
+    let changeRequest: EmployeeChangeRequestSummary | null = null
+    if (scope === 'TEAM') {
+      const split = splitTeamUpdate(existing, input)
+      if (split.requested) {
+        // Who leads whom stays an administrator's decision, asked or not.
+        const leadership = ['managerId', 'isSupervisor', 'isManager'] as const
+        if (leadership.some((field) => field in split.requested!)) {
+          throw ApiError.forbidden('Only an administrator can change who is a supervisor or manager')
+        }
+        changeRequest = await createEmployeeChangeRequest(auth, existing, split.requested, input.changeReason ?? null, context, tx)
+      }
+      input = split.direct
+    }
+
     if (scope === 'TEAM') {
       // Who someone reports to, and whether they lead others, is decided by an
       // administrator. A manager may still move people between their supervisors.
@@ -678,6 +747,17 @@ export async function updateEmployee(
       throw ApiError.businessRule('An employee cannot be their own manager')
     }
     await assertReferencesExist(auth.organizationId, input, tx)
+    if (input.departmentId !== undefined || input.designationId !== undefined || input.locationId !== undefined) {
+      await assertPlacementConsistent(
+        auth.organizationId,
+        {
+          departmentId: input.departmentId === undefined ? existing.department_id : input.departmentId,
+          designationId: input.designationId === undefined ? existing.designation_id : input.designationId,
+          locationId: input.locationId === undefined ? existing.location_id : input.locationId,
+        },
+        tx,
+      )
+    }
 
     // Taking the manager flag away would silently orphan their supervisors.
     if (input.isManager === false && existing.is_manager) {
@@ -722,6 +802,7 @@ export async function updateEmployee(
       employee_type_id: input.employeeTypeId,
       plant: input.plant,
       skill_category: input.skillCategory,
+      category_id: input.categoryId,
       duties: input.duties,
       overtime_rate_override_minor: input.overtimeRateOverride === undefined ? undefined : (input.overtimeRateOverride === null ? null : toMinor(input.overtimeRateOverride)),
       joining_date: input.joiningDate,
@@ -799,7 +880,8 @@ export async function updateEmployee(
     )
 
     const detail = await repository.findEmployeeById(employeeId, auth.organizationId, tx)
-    return detail ? presentEmployeeSummary(detail) : presentEmployeeSummary(updated as repository.EmployeeListRow)
+    const summary = detail ? presentEmployeeSummary(detail) : presentEmployeeSummary(updated as repository.EmployeeListRow)
+    return { ...summary, changeRequest }
   })
 }
 

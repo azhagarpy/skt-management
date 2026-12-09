@@ -158,7 +158,7 @@ export default function DocumentReviewPage() {
             <DepartmentMultiSelector id="doc-department" value={departmentIds} onChange={setDepartmentIds} />
           </Field>
           <Field label="Section" htmlFor="doc-section">
-            <SectionMultiSelector id="doc-section" value={sectionIds} onChange={setSectionIds} />
+            <SectionMultiSelector departmentIds={departmentIds} id="doc-section" value={sectionIds} onChange={setSectionIds} />
           </Field>
           <Field label="Supply type" htmlFor="doc-supply-type">
             <SupplyTypeMultiSelector id="doc-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />

@@ -188,7 +188,7 @@ function WeeklyOffAssignmentsCard() {
           <DepartmentMultiSelector id="woa-department" value={departmentIds} onChange={setDepartmentIds} />
         </Field>
         <Field label="Section" htmlFor="woa-section">
-          <SectionMultiSelector id="woa-section" value={sectionIds} onChange={setSectionIds} />
+          <SectionMultiSelector departmentIds={departmentIds} id="woa-section" value={sectionIds} onChange={setSectionIds} />
         </Field>
         <Field label="Supply type" htmlFor="woa-supply-type">
           <SupplyTypeMultiSelector id="woa-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />

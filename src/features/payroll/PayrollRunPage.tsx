@@ -25,7 +25,7 @@ import {
 } from '../../components/ui'
 import { DataTable, type Column } from '../../components/tables/DataTable'
 import { DepartmentMultiSelector, SectionMultiSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
-import type { PayrollItem, PayrollRun } from '../../types/api'
+import type { PayrollItem, PayrollItemTotals, PayrollRun } from '../../types/api'
 import { StatutoryPaymentsCard } from './StatutoryPaymentsCard'
 import { StructureDaysCell } from './StructureParts'
 import { attendanceCalendarPath } from '../attendance/calendar-link'
@@ -344,6 +344,33 @@ export default function PayrollRunPage() {
   const items = itemsQuery.data?.data ?? []
   const meta = itemsQuery.data?.meta
 
+  // With any filter on, the figures are those of the employees the filters
+  // match - every page of them - rather than the whole run's.
+  const filtered = Boolean(search.trim() || departmentIds.length || sectionIds.length || supplyTypeIds.length || paymentStatus)
+  const listTotals = meta?.totals as PayrollItemTotals | undefined
+  const figures =
+    filtered && listTotals && run
+      ? {
+          employees: meta?.total ?? 0,
+          gross: listTotals.gross,
+          deductions: listTotals.deductions,
+          overtime: listTotals.overtime,
+          credits: listTotals.credits,
+          net: listTotals.net,
+          paid: listTotals.paid,
+        }
+      : run
+        ? {
+            employees: run.totalEmployees,
+            gross: run.totalGross,
+            deductions: run.totalDeductions,
+            overtime: run.totalOvertime,
+            credits: run.totalCredits,
+            net: run.totalNet,
+            paid: run.totalPaid,
+          }
+        : null
+
   return (
     <div className="page">
       <PageHeader
@@ -466,34 +493,46 @@ export default function PayrollRunPage() {
 
       <div className="grid grid-4">
         <StatTile label="Status" value={<StatusBadge status={run.status} />} sublabel={run.approvedAt ? `Approved ${formatDateTime(run.approvedAt)}` : undefined} tone="info" />
-        <StatTile label="Employees" value={run.totalEmployees} tone="neutral" />
-        <StatTile label="Gross" value={formatCurrency(run.totalGross)} sublabel={`Deductions ${formatCurrency(run.totalDeductions)}`} tone="accent" />
-        <StatTile label="Net payable" value={formatCurrency(run.totalNet)} sublabel={`${formatCurrency(run.totalPaid)} paid`} tone="success" />
+        <StatTile
+          label="Employees"
+          value={figures?.employees ?? 0}
+          sublabel={filtered ? `Matching the filters, of ${run.totalEmployees}` : undefined}
+          tone="neutral"
+        />
+        <StatTile label="Gross" value={formatCurrency(figures?.gross ?? 0)} sublabel={`Deductions ${formatCurrency(figures?.deductions ?? 0)}`} tone="accent" />
+        <StatTile label="Net payable" value={formatCurrency(figures?.net ?? 0)} sublabel={`${formatCurrency(figures?.paid ?? 0)} paid`} tone="success" />
       </div>
 
-      {run.totalEmployees > 0 ? (
-        <Card title="How net pay adds up" description="Every employee's net salary in this run, totalled by category.">
+      {run.totalEmployees > 0 && figures ? (
+        <Card
+          title="How net pay adds up"
+          description={
+            filtered
+              ? 'The net salary of the employees matching the filters, totalled by category.'
+              : "Every employee's net salary in this run, totalled by category."
+          }
+        >
           <div className="breakdown-list">
             <div className="breakdown-row">
               <span>Gross earnings</span>
-              <span className="numeric">{formatCurrency(run.totalGross)}</span>
+              <span className="numeric">{formatCurrency(figures.gross)}</span>
             </div>
             <div className="breakdown-row">
               <span>Less deductions</span>
-              <span className="numeric">− {formatCurrency(run.totalDeductions)}</span>
+              <span className="numeric">− {formatCurrency(figures.deductions)}</span>
             </div>
             <div className="breakdown-row">
               <span>Plus overtime</span>
-              <span className="numeric">+ {formatCurrency(run.totalOvertime)}</span>
+              <span className="numeric">+ {formatCurrency(figures.overtime)}</span>
             </div>
             <div className="breakdown-row">
               <span>Plus other credits</span>
-              <span className="numeric">+ {formatCurrency(run.totalCredits)}</span>
+              <span className="numeric">+ {formatCurrency(figures.credits)}</span>
             </div>
           </div>
           <div className="breakdown-total">
             <span>Net payable</span>
-            <span className="numeric">{formatCurrency(run.totalNet)}</span>
+            <span className="numeric">{formatCurrency(figures.net)}</span>
           </div>
         </Card>
       ) : null}
@@ -541,7 +580,7 @@ export default function PayrollRunPage() {
             <DepartmentMultiSelector id="run-department" value={departmentIds} onChange={setDepartmentIds} />
           </Field>
           <Field label="Section" htmlFor="run-section">
-            <SectionMultiSelector id="run-section" value={sectionIds} onChange={setSectionIds} />
+            <SectionMultiSelector departmentIds={departmentIds} id="run-section" value={sectionIds} onChange={setSectionIds} />
           </Field>
           <Field label="Supply type" htmlFor="run-supply-type">
             <SupplyTypeMultiSelector id="run-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />

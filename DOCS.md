@@ -244,15 +244,25 @@ calculated before overtime moved out of gross, its overtime is taken back out of
 these reports and shown under Overtime, so those months add up the same way.
 The Salary Register also shows, for each employee in the run:
 - **Working Days** — every day worked, a holiday worked included (a half day is 0.5).
-- **Eligible Holidays** — the holidays that earn holiday pay: each one rested on and not
-  forfeited by the sandwich rule, and each one worked on a holiday with *extra pay* on.
+- **Working Days Wages** — the pay for those days: gross earnings less Holiday Wages.
+- **Eligible Holidays** — each holiday worked, and each holiday rested on that earns
+  holiday pay (not forfeited by the sandwich rule).
 - **Holiday Wages** — that holiday pay, without the components left out of holiday pay
   (Special Allowance). For a holiday worked it is the holiday work pay, on top of the day's
   work counted in Working Days.
 
-A worked holiday counts as both a working day and an eligible holiday, because it is paid
-as both. For a daily-rated employee, gross is the working days at the full day rate plus the
-holiday wages (plus any paid leave). All of it is already inside gross earnings.
+A worked holiday adds one day to Working Days and one day to Eligible Holidays. A holiday
+not worked adds only to Eligible Holidays, and only when it is eligible. For a daily-rated
+employee, gross is the working days at the full day rate plus the holiday wages (plus any
+paid leave). All of it is already inside gross earnings.
+
+**PF Reimbursement Report (12% + 12% + 1%)** — for each employee and month, the PF covered
+amount, the employee's 12% and the employer's 12% (EPS and EPF together) as payroll worked
+them out, an additional 1% of the PF covered amount rounded to the rupee, and the 25% total.
+
+**Totals follow the filters** — every report totals only the rows its filters match. On a
+payroll run and on Payments, the figures at the top switch to the employees the filters
+match whenever a filter is on.
 
 **EPS and EPF** — the employer's PF share is split into the Pension Scheme (EPS, the
 structure's EPS rate, usually 8.33%) and EPF (the rest). For an employee whose PF
@@ -346,6 +356,26 @@ gets a public URL, and it is streamed back only after a permission check. A
 reversed payment will not accept new proof.
 
 ---
+
+## Organization structure and employee details
+
+The structure is a hierarchy: a **department** holds **sections**, and a section holds
+**locations**. A section is created inside a department and a location inside a section;
+on the employee form the section list shows only the chosen department's sections, and the
+location list only the chosen section's locations. Every Section filter likewise offers only
+the sections of the departments picked beside it. Sections and locations created before the
+hierarchy existed show as *Not placed yet* until an administrator edits them into place.
+
+**Categories** (Organization → Categories) is a list an administrator manages. An
+employee's category is printed as the **Designation** on the Letter of Appointment (the
+section is printed until a category is set).
+
+**Who edits what** — a supervisor or manager can fill in any employee detail that is still
+empty. A detail that already has a value is changed by an administrator: when a supervisor
+or manager changes one and saves, the empty details they filled are saved and the rest is
+sent as a change request. Administrators approve or reject it under Employees → Change
+requests (approving writes the change, with history and audit as a normal edit); the person
+who asked can withdraw it while it waits.
 
 ## Behaviour that looks like a bug but isn't
 
