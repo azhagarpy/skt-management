@@ -368,6 +368,67 @@ export function SectionMultiSelector({
   )
 }
 
+/**
+ * Pick any number of locations; none picked means all of them.
+ *
+ * Locations sit under sections, and sections under departments: given what is
+ * picked beside it, only the locations within are offered, and a picked
+ * location outside them is dropped.
+ */
+export function LocationMultiSelector({
+  value,
+  onChange,
+  id,
+  allLabel = 'All locations',
+  disabled,
+  sectionIds = [],
+  departmentIds = [],
+}: {
+  value: string[]
+  onChange: (ids: string[]) => void
+  id?: string
+  allLabel?: string
+  disabled?: boolean
+  sectionIds?: string[]
+  departmentIds?: string[]
+}) {
+  const { data, isLoading } = useLocations()
+  const sectionKey = sectionIds.join(',')
+  const departmentKey = departmentIds.join(',')
+  const options = useMemo(() => {
+    const pickedSections = sectionKey ? new Set(sectionKey.split(',')) : null
+    const pickedDepartments = departmentKey ? new Set(departmentKey.split(',')) : null
+    return (data ?? [])
+      .filter((location) => {
+        if (pickedSections) return location.sectionId !== null && pickedSections.has(location.sectionId)
+        return !pickedDepartments || (location.departmentId !== null && pickedDepartments.has(location.departmentId))
+      })
+      .map((location) => ({
+        value: location.id,
+        label: location.sectionName && !pickedSections ? `${location.name} · ${location.sectionName}` : location.name,
+      }))
+  }, [data, sectionKey, departmentKey])
+
+  useEffect(() => {
+    if (!data || value.length === 0) return
+    const offered = new Set(options.map((option) => option.value))
+    const kept = value.filter((locationId) => offered.has(locationId))
+    if (kept.length !== value.length) onChange(kept)
+  }, [options, data, value, onChange])
+
+  return (
+    <MultiSelect
+      id={id}
+      options={options}
+      value={value}
+      onChange={onChange}
+      allLabel={allLabel}
+      searchPlaceholder="Search locations"
+      disabled={disabled || isLoading}
+    />
+  )
+}
+
 /** Pick any number of supply types (employee types); none picked means all of them. */
 export function SupplyTypeMultiSelector({
   value,

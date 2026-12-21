@@ -22,7 +22,7 @@ import {
   StatusBadge,
   Tabs,
 } from '../../components/ui'
-import { DepartmentMultiSelector, SectionMultiSelector, SupervisorSelector, SupplyTypeMultiSelector, idsParam, useLeaveTypes, useShifts } from '../../components/forms/selectors'
+import { DepartmentMultiSelector, LocationMultiSelector, SectionMultiSelector, SupervisorSelector, SupplyTypeMultiSelector, idsParam, useLeaveTypes, useShifts } from '../../components/forms/selectors'
 import type { AttendanceStatus, DailySheet, DailySheetEmployee } from '../../types/api'
 import AttendanceImportModal from './AttendanceImportModal'
 import { AttendanceCalendarView } from './AttendanceCalendarView'
@@ -69,6 +69,7 @@ export default function AttendancePage() {
   const [date, setDate] = useState(todayIso())
   const [departmentIds, setDepartmentIds] = useState<string[]>([])
   const [sectionIds, setSectionIds] = useState<string[]>([])
+  const [locationIds, setLocationIds] = useState<string[]>([])
   const [supplyTypeIds, setSupplyTypeIds] = useState<string[]>([])
   const [supervisorId, setSupervisorId] = useState('')
   const [search, setSearch] = useState('')
@@ -106,6 +107,7 @@ export default function AttendancePage() {
     date,
     departmentId: idsParam(departmentIds),
     designationId: idsParam(sectionIds),
+    locationId: idsParam(locationIds),
     employeeTypeId: idsParam(supplyTypeIds),
     supervisorId: supervisorId || undefined,
     search: search || undefined,
@@ -120,7 +122,7 @@ export default function AttendancePage() {
   // silently applying them to a different day.
   useEffect(() => {
     setPending({})
-  }, [date, departmentIds, sectionIds, supplyTypeIds, supervisorId])
+  }, [date, departmentIds, sectionIds, locationIds, supplyTypeIds, supervisorId])
 
   const canManage = can('attendance.manage.all') || can('attendance.manage.team')
 
@@ -324,6 +326,9 @@ export default function AttendancePage() {
             </Field>
             <Field label="Section" htmlFor="attendance-section">
               <SectionMultiSelector departmentIds={departmentIds} id="attendance-section" value={sectionIds} onChange={setSectionIds} />
+            </Field>
+            <Field label="Location" htmlFor="attendance-location">
+              <LocationMultiSelector departmentIds={departmentIds} sectionIds={sectionIds} id="attendance-location" value={locationIds} onChange={setLocationIds} />
             </Field>
             <Field label="Supply type" htmlFor="attendance-supply-type">
               <SupplyTypeMultiSelector id="attendance-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />

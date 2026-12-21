@@ -26,6 +26,8 @@ export interface UserWithEmployee extends UserRecord {
   employee_id: string | null
   employee_code: string | null
   employee_exit_date: IsoDate | null
+  personal_email: string | null
+  work_email: string | null
   /** The linked employee's exit date is over: they may no longer sign in (leavers.ts). */
   employment_ended: boolean
 }
@@ -49,6 +51,8 @@ const USER_SELECT = `
          e.id   AS employee_id,
          e.employee_code,
          e.exit_date AS employee_exit_date,
+         e.personal_email,
+         e.work_email,
          coalesce(${employmentEndedSql('e')}, false) AS employment_ended
     FROM users u
     LEFT JOIN employees e ON e.user_id = u.id
@@ -67,8 +71,17 @@ export async function findUserById(userId: string, db: Queryable = pool): Promis
   return queryOne<UserWithEmployee>(db, `${USER_SELECT} WHERE u.id = $1`, [userId])
 }
 
-export async function findUserByEmail(email: string, db: Queryable = pool): Promise<UserWithEmployee | null> {
-  return queryOne<UserWithEmployee>(db, `${USER_SELECT} WHERE lower(u.email) = lower($1)`, [email])
+/**
+ * The login whose employee record carries this email address. An address on
+ * more than one record (a shared family mailbox, say) names nobody.
+ */
+export async function findUserByRegisteredEmail(email: string, db: Queryable = pool): Promise<UserWithEmployee | null> {
+  const rows = await queryRows<UserWithEmployee>(
+    db,
+    `${USER_SELECT} WHERE lower(e.personal_email) = lower($1) OR lower(e.work_email) = lower($1) LIMIT 2`,
+    [email],
+  )
+  return rows.length === 1 ? (rows[0] as UserWithEmployee) : null
 }
 
 export async function recordSuccessfulLogin(userId: string, db: Queryable = pool): Promise<void> {

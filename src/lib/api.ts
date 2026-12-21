@@ -10,6 +10,8 @@
  * page scripts (plan section 53).
  */
 
+import { camelFilename } from './filename'
+
 export const API_BASE_URL = (import.meta.env.VITE_API_URL as string | undefined) ?? '/api/v1'
 
 export interface ApiErrorDetail {
@@ -262,6 +264,19 @@ export async function fetchBlob(path: string, query?: RequestOptions['query']): 
   return response.blob()
 }
 
+/** Hands a file to the user, under its camelCase name (see camelFilename). */
+function saveFile(blob: Blob, filename: string): void {
+  const objectUrl = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = objectUrl
+  link.download = camelFilename(filename)
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  // Give the browser a moment to start the download before revoking.
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000)
+}
+
 /**
  * Downloads a protected file.
  *
@@ -288,18 +303,7 @@ export async function download(path: string, filename: string, query?: RequestOp
 
   if (!response.ok) throw await parseError(response)
 
-  const blob = await response.blob()
-  const objectUrl = URL.createObjectURL(blob)
-
-  const link = document.createElement('a')
-  link.href = objectUrl
-  link.download = filename
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-
-  // Give the browser a moment to start the download before revoking.
-  setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000)
+  saveFile(await response.blob(), filename)
 
   return response.headers
 }
@@ -328,17 +332,7 @@ export async function downloadPost(path: string, filename: string, body: unknown
 
   if (!response.ok) throw await parseError(response)
 
-  const blob = await response.blob()
-  const objectUrl = URL.createObjectURL(blob)
-
-  const link = document.createElement('a')
-  link.href = objectUrl
-  link.download = filename
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-
-  setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000)
+  saveFile(await response.blob(), filename)
 
   return response.headers
 }

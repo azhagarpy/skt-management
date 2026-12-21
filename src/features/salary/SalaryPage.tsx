@@ -20,7 +20,7 @@ import {
   Tabs,
 } from '../../components/ui'
 import { DataTable, type Column } from '../../components/tables/DataTable'
-import { DepartmentMultiSelector, SectionMultiSelector, SupplyTypeMultiSelector, useSalaryStructures } from '../../components/forms/selectors'
+import { DepartmentMultiSelector, LocationMultiSelector, SectionMultiSelector, SupplyTypeMultiSelector, useSalaryStructures } from '../../components/forms/selectors'
 import type {
   AssignmentAction,
   AssignmentPreview,
@@ -752,6 +752,7 @@ function AssignTab() {
   const [search, setSearch] = useState('')
   const [departmentIds, setDepartmentIds] = useState<string[]>([])
   const [sectionIds, setSectionIds] = useState<string[]>([])
+  const [locationIds, setLocationIds] = useState<string[]>([])
   const [supplyTypeIds, setSupplyTypeIds] = useState<string[]>([])
   const [structureFilter, setStructureFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState<'CURRENT' | 'ALL'>('CURRENT')
@@ -788,6 +789,7 @@ function AssignTab() {
     if (statusFilter === 'CURRENT' && row.employmentStatus !== 'ACTIVE' && row.employmentStatus !== 'ON_NOTICE') return false
     if (departmentIds.length > 0 && !departmentIds.includes(row.departmentId ?? '')) return false
     if (sectionIds.length > 0 && !sectionIds.includes(row.designationId ?? '')) return false
+    if (locationIds.length > 0 && !locationIds.includes(row.locationId ?? '')) return false
     if (supplyTypeIds.length > 0 && !supplyTypeIds.includes(row.employeeTypeId ?? '')) return false
     if (structureFilter === 'NONE' && row.assignment) return false
     if (structureFilter && structureFilter !== 'NONE' && row.assignment?.salaryStructureId !== structureFilter) return false
@@ -998,6 +1000,9 @@ function AssignTab() {
           </Field>
           <Field label="Section" htmlFor="assign-section">
             <SectionMultiSelector departmentIds={departmentIds} id="assign-section" value={sectionIds} onChange={setSectionIds} />
+          </Field>
+          <Field label="Location" htmlFor="assign-location">
+            <LocationMultiSelector departmentIds={departmentIds} sectionIds={sectionIds} id="assign-location" value={locationIds} onChange={setLocationIds} />
           </Field>
           <Field label="Supply type" htmlFor="assign-supply-type">
             <SupplyTypeMultiSelector id="assign-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />

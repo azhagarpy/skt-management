@@ -9,7 +9,7 @@ import { validate } from '../../middleware/validate.js'
 import { asyncHandler } from '../../utils/async-handler.js'
 import { sendSuccess } from '../../utils/http.js'
 import { ApiError } from '../../utils/api-error.js'
-import { extensionForType, sanitiseFilename, sniffContentType } from '../../utils/files.js'
+import { attachmentDisposition, extensionForType, sanitiseFilename, sniffContentType } from '../../utils/files.js'
 import { storage } from '../documents/storage.service.js'
 import { isoDateSchema } from '../employees/employees.validation.js'
 import { auditContextFrom, recordAudit, type AuditAction } from '../audit/audit.service.js'
@@ -380,7 +380,7 @@ export function mountPayoutRoutes(router: Router, options: PayoutRouteOptions): 
       const buffer = await storage.get(row.proof_path)
       res.setHeader('Content-Type', row.proof_mime_type ?? 'application/octet-stream')
       res.setHeader('Content-Length', String(buffer.length))
-      res.setHeader('Content-Disposition', `attachment; filename="${row.proof_filename ?? options.folder}"`)
+      res.setHeader('Content-Disposition', attachmentDisposition(row.proof_filename ?? options.folder))
       res.setHeader('Cache-Control', 'private, no-store')
       res.setHeader('X-Content-Type-Options', 'nosniff')
       res.send(buffer)

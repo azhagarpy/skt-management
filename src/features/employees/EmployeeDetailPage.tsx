@@ -20,7 +20,7 @@ import {
   Tabs,
 } from '../../components/ui'
 import { IdentitySection } from './IdentitySection'
-import type { EmployeeDetail, SalaryHistory } from '../../types/api'
+import type { EmployeeDetail, SalaryHistory, SentForApproval } from '../../types/api'
 
 const PHOTO_TYPES = ['image/png', 'image/jpeg']
 const PHOTO_MAX_BYTES = 2 * 1024 * 1024
@@ -86,19 +86,21 @@ export default function EmployeeDetailPage() {
     mutationFn: (file: File) => {
       const formData = new FormData()
       formData.append('file', file)
-      return upload(`/employees/${employeeId}/photo`, formData)
+      return upload<SentForApproval>(`/employees/${employeeId}/photo`, formData)
     },
-    onSuccess: async () => {
-      toast.success('Photo updated')
+    onSuccess: async (response) => {
+      if (response.data.changeRequest) toast.info('Sent for approval', response.message)
+      else toast.success('Photo updated')
       await refreshEmployee()
     },
     onError: (mutationError: Error) => toast.error('Could not upload the photo', mutationError.message),
   })
 
   const removePhotoMutation = useMutation({
-    mutationFn: () => del(`/employees/${employeeId}/photo`),
-    onSuccess: async () => {
-      toast.success('Photo removed')
+    mutationFn: () => del<SentForApproval>(`/employees/${employeeId}/photo`),
+    onSuccess: async (response) => {
+      if (response.data?.changeRequest) toast.info('Sent for approval', response.message)
+      else toast.success('Photo removed')
       setRemovingPhoto(false)
       await refreshEmployee()
     },
@@ -278,6 +280,24 @@ export default function EmployeeDetailPage() {
         </div>
       ) : null}
 
+      {tab === 'overview' ? (
+        <Card title="Login" description="Password reset links go to the registered email, not to the username.">
+          <dl className="stack" style={{ gap: '0.3rem' }}>
+            <DetailRow label="Username" value={data.userEmail ?? 'No login'} />
+            {data.userEmail ? (
+              <>
+                <DetailRow label="Role" value={humanise(data.userRole ?? '')} />
+                <DetailRow label="Status" value={humanise(data.userStatus ?? '')} />
+              </>
+            ) : null}
+            <DetailRow
+              label="Registered email"
+              value={data.personalEmail ?? data.workEmail ?? 'None: a password cannot be reset by email'}
+            />
+          </dl>
+        </Card>
+      ) : null}
+
       {tab === 'employment' ? (
         <Card title="Employment">
           <dl className="stack" style={{ gap: '0.3rem' }}>
@@ -296,7 +316,6 @@ export default function EmployeeDetailPage() {
             <DetailRow label="Notice start" value={formatDate(data.noticeStartDate)} />
             <DetailRow label="Exit date" value={formatDate(data.exitDate)} />
             <DetailRow label="Exit reason" value={data.exitReason ?? '—'} />
-            <DetailRow label="Login" value={data.userEmail ? `${data.userEmail} (${humanise(data.userRole ?? '')})` : 'No login'} />
           </dl>
         </Card>
       ) : null}

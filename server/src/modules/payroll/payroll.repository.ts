@@ -509,6 +509,7 @@ export interface ItemFilters {
   search?: string
   departmentId?: string[]
   designationId?: string[]
+  locationId?: string[]
   employeeTypeId?: string[]
   paymentStatus?: string
 }
@@ -546,6 +547,9 @@ function itemConditions(
   }
   if (filters.designationId?.length) {
     conditions.push(`e.designation_id = ANY($${push(filters.designationId)}::uuid[])`)
+  }
+  if (filters.locationId?.length) {
+    conditions.push(`e.location_id = ANY($${push(filters.locationId)}::uuid[])`)
   }
   if (filters.employeeTypeId?.length) {
     conditions.push(`e.employee_type_id = ANY($${push(filters.employeeTypeId)}::uuid[])`)

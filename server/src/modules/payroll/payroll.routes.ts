@@ -29,6 +29,7 @@ import {
   type MyPayrollQuery,
   type RunListQuery,
 } from './payroll.validation.js'
+import { attachmentDisposition } from '../../utils/files.js'
 
 const idParam = z.object({ id: z.string().uuid() })
 const itemIdParam = z.object({ payrollItemId: z.string().uuid() })
@@ -389,7 +390,7 @@ paymentRouter.get(
     const file = await paymentsService.readPaymentProof(auth, req.params.id as string)
     res.setHeader('Content-Type', file.mimeType)
     res.setHeader('Content-Length', String(file.buffer.length))
-    res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`)
+    res.setHeader('Content-Disposition', attachmentDisposition(file.filename))
     res.setHeader('Cache-Control', 'private, no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     return res.send(file.buffer)

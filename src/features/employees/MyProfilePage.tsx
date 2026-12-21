@@ -23,12 +23,14 @@ import {
   Tabs,
 } from '../../components/ui'
 import { IdentitySection } from './IdentitySection'
-import type { EmployeeDetail } from '../../types/api'
+import { EmployeeChangeRequestsPanel } from './EmployeeChangeRequests'
+import type { EmployeeDetail, SentForApproval } from '../../types/api'
 
 /**
  * Employee self-service.
  *
- * Only the fields the plan allows an employee to change are editable here; their
+ * An employee fills in their details here the first time. Once a detail has a
+ * value, changing it sends a request to an administrator instead. Their
  * department, salary and employment status are read-only (plan section 3).
  */
 
@@ -36,6 +38,9 @@ const schema = z.object({
   personalEmail: z.string().trim().email('Enter a valid email').optional().or(z.literal('')),
   mobileNumber: z.string().trim().optional().or(z.literal('')),
   alternateNumber: z.string().trim().optional().or(z.literal('')),
+  gender: z.enum(['MALE', 'FEMALE', 'OTHER', 'UNDISCLOSED']),
+  dateOfBirth: z.string().optional().or(z.literal('')),
+  parentName: z.string().trim().max(160).optional().or(z.literal('')),
   maritalStatus: z.enum(['SINGLE', 'MARRIED', 'DIVORCED', 'WIDOWED', 'UNDISCLOSED']),
   bloodGroup: z.string().trim().max(8).optional().or(z.literal('')),
   addressLine1: z.string().trim().min(3, 'Address is required').max(200),
@@ -71,6 +76,9 @@ export default function MyProfilePage() {
       personalEmail: '',
       mobileNumber: '',
       alternateNumber: '',
+      gender: 'UNDISCLOSED',
+      dateOfBirth: '',
+      parentName: '',
       maritalStatus: 'UNDISCLOSED',
       bloodGroup: '',
       addressLine1: '',
@@ -93,6 +101,9 @@ export default function MyProfilePage() {
       personalEmail: data.personalEmail ?? '',
       mobileNumber: data.mobileNumber ?? '',
       alternateNumber: data.alternateNumber ?? '',
+      gender: (data.gender as FormValues['gender']) ?? 'UNDISCLOSED',
+      dateOfBirth: data.dateOfBirth ?? '',
+      parentName: data.parentName ?? '',
       maritalStatus: (data.maritalStatus as FormValues['maritalStatus']) ?? 'UNDISCLOSED',
       bloodGroup: data.bloodGroup ?? '',
       addressLine1: address?.addressLine1 ?? '',
@@ -108,10 +119,13 @@ export default function MyProfilePage() {
 
   const mutation = useMutation({
     mutationFn: (values: FormValues) =>
-      patch<EmployeeDetail>('/employees/me', {
+      patch<EmployeeDetail & SentForApproval>('/employees/me', {
         personalEmail: values.personalEmail || null,
         mobileNumber: values.mobileNumber || null,
         alternateNumber: values.alternateNumber || null,
+        gender: values.gender,
+        dateOfBirth: values.dateOfBirth || null,
+        parentName: values.parentName || null,
         maritalStatus: values.maritalStatus,
         bloodGroup: values.bloodGroup || null,
         address: {
@@ -130,8 +144,16 @@ export default function MyProfilePage() {
           isPrimary: true,
         },
       }),
-    onSuccess: async () => {
-      toast.success('Profile updated')
+    onSuccess: async (response) => {
+      const sent = response.data.changeRequest
+      if (sent) {
+        toast.info('Sent for approval', `Changing ${sent.fields.join(', ')} needs an administrator. It is applied once approved.`)
+        // Back to what is on file: the requested values are not saved yet.
+        reset()
+        await queryClient.invalidateQueries({ queryKey: ['employees', 'change-requests'] })
+      } else {
+        toast.success('Profile updated')
+      }
       await queryClient.invalidateQueries({ queryKey: ['employee', 'me'] })
       await queryClient.invalidateQueries({ queryKey: ['dashboard'] })
     },
@@ -176,6 +198,7 @@ export default function MyProfilePage() {
         tabs={[
           { key: 'details', label: 'My details' },
           { key: 'documents', label: 'Documents & identity' },
+          { key: 'requests', label: 'Change requests' },
         ]}
         active={tab}
         onChange={setTab}
@@ -183,8 +206,26 @@ export default function MyProfilePage() {
 
       {tab === 'details' ? (
         <form onSubmit={handleSubmit((values) => mutation.mutate(values))} className="stack" noValidate>
-          <Card title="Contact details" description="Your name, department and salary are managed by HR.">
+          <div className="alert alert-info">
+            Fill in any detail that is still empty and save. A detail already on file is changed by an administrator: change it
+            here and save, and the change is sent for approval.
+          </div>
+          <Card title="Personal and contact details" description="Your name, department and salary are managed by HR.">
             <div className="grid grid-2">
+              <Field label="Date of birth" htmlFor="dateOfBirth">
+                <Input id="dateOfBirth" type="date" {...register('dateOfBirth')} />
+              </Field>
+              <Field label="Gender" htmlFor="gender">
+                <Select id="gender" {...register('gender')}>
+                  <option value="UNDISCLOSED">Prefer not to say</option>
+                  <option value="FEMALE">Female</option>
+                  <option value="MALE">Male</option>
+                  <option value="OTHER">Other</option>
+                </Select>
+              </Field>
+              <Field label="Father's / Mother's name" htmlFor="parentName">
+                <Input id="parentName" {...register('parentName')} />
+              </Field>
               <Field label="Personal email" htmlFor="personalEmail" error={errors.personalEmail?.message}>
                 <Input id="personalEmail" type="email" {...register('personalEmail')} />
               </Field>
@@ -249,8 +290,12 @@ export default function MyProfilePage() {
             </Button>
           </div>
         </form>
-      ) : (
+      ) : tab === 'documents' ? (
         <IdentitySection employeeId={data.id} editable />
+      ) : (
+        <Card padded={false}>
+          <EmployeeChangeRequestsPanel employeeId={data.id} />
+        </Card>
       )}
     </div>
   )

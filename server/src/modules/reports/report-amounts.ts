@@ -249,6 +249,26 @@ async function paidRestedHolidays(
 }
 
 /**
+ * Keeps the rows of employees the holiday pays, each with its holiday's count
+ * of eligible employees (those rows) and ineligible ones (the rows dropped).
+ */
+export function countEligibility(rows: ReportRow[], isEligible: (row: ReportRow) => boolean): ReportRow[] {
+  const counts = new Map<unknown, { eligible: number; ineligible: number }>()
+  const kept = rows.filter((row) => {
+    const count = counts.get(row.holiday_date) ?? { eligible: 0, ineligible: 0 }
+    const eligible = isEligible(row)
+    if (eligible) count.eligible += 1
+    else count.ineligible += 1
+    counts.set(row.holiday_date, count)
+    return eligible
+  })
+  return kept.map((row) => {
+    const count = counts.get(row.holiday_date)
+    return { ...row, eligible_count: count?.eligible ?? 0, ineligible_count: count?.ineligible ?? 0 }
+  })
+}
+
+/**
  * Holiday report: what each holiday paid each employee.
  *
  *  - Worked, a full day or a half day: the day's own wage, the extra pay
@@ -260,6 +280,9 @@ async function paidRestedHolidays(
  *    (Special Allowance), as Extra Pay - what the Salary Register counts in
  *    Holiday Wages. A rested holiday payroll does not pay (isPaidRestedHoliday)
  *    is dropped from the report.
+ *
+ * Every row also carries how many employees its holiday paid and how many it
+ * did not (countEligibility).
  */
 export async function addHolidayAmounts(organizationId: string, rows: ReportRow[]): Promise<ReportRow[]> {
   if (rows.length === 0) return rows
@@ -269,7 +292,7 @@ export async function addHolidayAmounts(organizationId: string, rows: ReportRow[
   const contextTo = addDays(span.to, HOLIDAY_CONTEXT_DAYS)
   const calendar = await buildCalendarContext(organizationId, contextFrom, contextTo)
   const paidRested = await paidRestedHolidays(rows.filter(isRestedRow), calendar, contextFrom, contextTo)
-  const kept = rows.filter((row) => !isRestedRow(row) || paidRested.has(`${row.employee_id}|${row.holiday_date}`))
+  const kept = countEligibility(rows, (row) => !isRestedRow(row) || paidRested.has(`${row.employee_id}|${row.holiday_date}`))
 
   const salaryFor = await loadPeriodSalaries(
     organizationId,

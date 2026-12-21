@@ -17,7 +17,7 @@ import {
   StatTile,
 } from '../../components/ui'
 import { DataTable, type Column } from '../../components/tables/DataTable'
-import { DepartmentMultiSelector, SectionMultiSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
+import { DepartmentMultiSelector, LocationMultiSelector, SectionMultiSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
 import type { EmployeeSummary } from '../../types/api'
 
 /**
@@ -35,6 +35,7 @@ export default function DocumentReviewPage() {
   const [search, setSearch] = useState('')
   const [departmentIds, setDepartmentIds] = useState<string[]>([])
   const [sectionIds, setSectionIds] = useState<string[]>([])
+  const [locationIds, setLocationIds] = useState<string[]>([])
   const [supplyTypeIds, setSupplyTypeIds] = useState<string[]>([])
   const [completeness, setCompleteness] = useState('incomplete')
 
@@ -44,6 +45,7 @@ export default function DocumentReviewPage() {
     search: search || undefined,
     departmentId: idsParam(departmentIds),
     designationId: idsParam(sectionIds),
+    locationId: idsParam(locationIds),
     employeeTypeId: idsParam(supplyTypeIds),
     employmentStatus: 'ACTIVE',
   }
@@ -135,6 +137,7 @@ export default function DocumentReviewPage() {
                   format: 'xlsx',
                   departmentId: idsParam(departmentIds),
                   designationId: idsParam(sectionIds),
+                  locationId: idsParam(locationIds),
                   employeeTypeId: idsParam(supplyTypeIds),
                 })
               }
@@ -159,6 +162,9 @@ export default function DocumentReviewPage() {
           </Field>
           <Field label="Section" htmlFor="doc-section">
             <SectionMultiSelector departmentIds={departmentIds} id="doc-section" value={sectionIds} onChange={setSectionIds} />
+          </Field>
+          <Field label="Location" htmlFor="doc-location">
+            <LocationMultiSelector departmentIds={departmentIds} sectionIds={sectionIds} id="doc-location" value={locationIds} onChange={setLocationIds} />
           </Field>
           <Field label="Supply type" htmlFor="doc-supply-type">
             <SupplyTypeMultiSelector id="doc-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />

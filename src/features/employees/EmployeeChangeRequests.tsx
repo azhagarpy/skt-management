@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Undo2, X } from 'lucide-react'
-import { get, post } from '../../lib/api'
+import { fetchBlob, get, post } from '../../lib/api'
 import { formatDateTime } from '../../lib/format'
 import { useToast } from '../../app/providers/ToastProvider'
 import { Badge, Button, Field, Modal, Select, Textarea, type BadgeTone } from '../../components/ui'
@@ -12,10 +12,11 @@ import type { EmployeeChangeRequest, EmployeeChangeRequestStatus } from '../../t
 /**
  * Employee change requests.
  *
- * A supervisor or manager fills in an employee's empty details directly; a
- * detail that already has a value is changed by an administrator. Their edit
- * to such a detail arrives here, and an administrator approves it (the change
- * is written then) or rejects it. The person who asked can withdraw it.
+ * Employees, supervisors and managers fill in empty details directly; a detail
+ * that already has a value is changed by an administrator. An edit to such a
+ * detail arrives here, and an administrator approves it (the change is written
+ * then) or rejects it. The person who asked can withdraw it. On an employee's
+ * own profile the panel lists just their requests.
  */
 
 const REQUEST_TONES: Record<EmployeeChangeRequestStatus, BadgeTone> = {
@@ -32,7 +33,26 @@ const REQUEST_LABELS: Record<EmployeeChangeRequestStatus, string> = {
   CANCELLED: 'Withdrawn',
 }
 
-export function EmployeeChangeRequestsPanel() {
+/** The new photo a request asks for. It needs the bearer token, so it cannot be a plain image link. */
+function RequestedPhoto({ requestId }: { requestId: string }) {
+  const [url, setUrl] = useState<string | null>(null)
+  const { data } = useQuery({
+    queryKey: ['employees', 'change-requests', requestId, 'photo'],
+    queryFn: () => fetchBlob(`/employees/change-requests/${requestId}/photo`),
+    staleTime: Infinity,
+  })
+  useEffect(() => {
+    if (!data) return undefined
+    const objectUrl = URL.createObjectURL(data)
+    setUrl(objectUrl)
+    return () => URL.revokeObjectURL(objectUrl)
+  }, [data])
+  return url ? (
+    <img src={url} alt="Requested photo" style={{ width: 72, height: 72, objectFit: 'cover', borderRadius: 8 }} />
+  ) : null
+}
+
+export function EmployeeChangeRequestsPanel({ employeeId }: { employeeId?: string }) {
   const toast = useToast()
   const queryClient = useQueryClient()
   const [status, setStatus] = useState<EmployeeChangeRequestStatus | ''>('PENDING')
@@ -40,8 +60,8 @@ export function EmployeeChangeRequestsPanel() {
   const [note, setNote] = useState('')
 
   const { data, isFetching, error, refetch } = useQuery({
-    queryKey: ['employees', 'change-requests', status],
-    queryFn: () => get<EmployeeChangeRequest[]>('/employees/change-requests', { status: status || undefined }),
+    queryKey: ['employees', 'change-requests', status, employeeId],
+    queryFn: () => get<EmployeeChangeRequest[]>('/employees/change-requests', { status: status || undefined, employeeId }),
   })
 
   const decide = useMutation({
@@ -86,6 +106,7 @@ export function EmployeeChangeRequestsPanel() {
               <strong>{change.label}:</strong> <span className="subtle">{change.from}</span> → {change.to}
             </span>
           ))}
+          {row.hasPhoto ? <RequestedPhoto requestId={row.id} /> : null}
         </div>
       ),
     },
@@ -173,14 +194,14 @@ export function EmployeeChangeRequestsPanel() {
         </Field>
       </div>
       <DataTable
-        columns={columns}
+        columns={employeeId ? columns.filter((column) => column.key !== 'employee') : columns}
         rows={data ?? []}
         rowKey={(row) => row.id}
         loading={isFetching}
         error={error}
         onRetry={() => void refetch()}
         emptyTitle={status === 'PENDING' ? 'No change requests waiting' : 'No change requests'}
-        emptyDescription="Supervisors and managers fill in empty details themselves. A change to a detail that already has a value comes here for an administrator."
+        emptyDescription="Empty details are filled in directly. A change to a detail that already has a value comes here for an administrator."
         caption="Employee change requests"
       />
 

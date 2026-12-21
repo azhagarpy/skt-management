@@ -5,7 +5,7 @@ import { getWithMeta } from '../../lib/api'
 import { formatDate } from '../../lib/format'
 import { Avatar, Badge, Card, Field, PageHeader, Pagination, ProgressBar, SearchInput, StatTile, StatusBadge } from '../../components/ui'
 import { DataTable, type Column } from '../../components/tables/DataTable'
-import { DepartmentMultiSelector, SectionMultiSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
+import { DepartmentMultiSelector, LocationMultiSelector, SectionMultiSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
 import type { EmployeeSummary } from '../../types/api'
 
 /**
@@ -21,6 +21,7 @@ export default function SupervisorListPage() {
   const [search, setSearch] = useState('')
   const [departmentIds, setDepartmentIds] = useState<string[]>([])
   const [sectionIds, setSectionIds] = useState<string[]>([])
+  const [locationIds, setLocationIds] = useState<string[]>([])
   const [supplyTypeIds, setSupplyTypeIds] = useState<string[]>([])
 
   const filters = {
@@ -29,6 +30,7 @@ export default function SupervisorListPage() {
     search: search || undefined,
     departmentId: idsParam(departmentIds),
     designationId: idsParam(sectionIds),
+    locationId: idsParam(locationIds),
     employeeTypeId: idsParam(supplyTypeIds),
     isSupervisor: true,
   }
@@ -148,6 +150,9 @@ export default function SupervisorListPage() {
           </Field>
           <Field label="Section" htmlFor="supervisor-section">
             <SectionMultiSelector departmentIds={departmentIds} id="supervisor-section" value={sectionIds} onChange={setSectionIds} />
+          </Field>
+          <Field label="Location" htmlFor="supervisor-location">
+            <LocationMultiSelector departmentIds={departmentIds} sectionIds={sectionIds} id="supervisor-location" value={locationIds} onChange={setLocationIds} />
           </Field>
           <Field label="Supply type" htmlFor="supervisor-supply-type">
             <SupplyTypeMultiSelector id="supervisor-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />

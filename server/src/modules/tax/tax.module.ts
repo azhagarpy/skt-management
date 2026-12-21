@@ -33,6 +33,7 @@ import {
   type EmployeeScope,
 } from '../employees/employee-access.js'
 import type { AuthContext } from '../../types/express.js'
+import { attachmentDisposition } from '../../utils/files.js'
 
 /**
  * Tax: the tax amount for each band of wages, and the report that applies the
@@ -220,7 +221,7 @@ taxRouter.get(
     const filename = `ptax-${query.fromYear}-${pad(query.fromMonth)}-to-${query.toYear}-${pad(query.toMonth)}.xlsx`
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     res.setHeader('Content-Length', String(buffer.length))
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
+    res.setHeader('Content-Disposition', attachmentDisposition(filename))
     res.setHeader('Cache-Control', 'private, no-store')
     res.send(buffer)
   }),

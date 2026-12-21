@@ -50,7 +50,12 @@ export interface PayrollItemTotals {
 
 export type EmployeeChangeRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED'
 
-/** A supervisor's or manager's request to change an employee detail that already has a value. */
+/** What a save returns when part of it had to go to an administrator. */
+export interface SentForApproval {
+  changeRequest?: { id: string; fields: string[] } | null
+}
+
+/** A request to change an employee detail that already has a value. */
 export interface EmployeeChangeRequest {
   id: string
   employeeId: string
@@ -58,6 +63,8 @@ export interface EmployeeChangeRequest {
   employeeName: string
   departmentName: string | null
   changes: { field: string; label: string; from: string; to: string }[]
+  /** The new photo it asks for can be looked at before deciding. */
+  hasPhoto: boolean
   reason: string | null
   status: EmployeeChangeRequestStatus
   requestedByName: string | null
@@ -779,6 +786,7 @@ export interface EmployeeSalaryAssignment {
   departmentName: string | null
   designationId: string | null
   designationName: string | null
+  locationId: string | null
   employeeTypeId: string | null
   assignment: {
     id: string

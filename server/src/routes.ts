@@ -15,7 +15,7 @@ import { lwfRouter } from './modules/lwf/lwf.module.js'
 import { plWagesRouter } from './modules/pl-wages/pl-wages.module.js'
 import { paymentRouter, payrollRouter } from './modules/payroll/payroll.routes.js'
 import { payslipRouter } from './modules/payslips/payslips.routes.js'
-import { nocRouter } from './modules/noc/noc.routes.js'
+import { experienceCertificateRouter, nocRouter } from './modules/noc/noc.routes.js'
 import { appointmentRouter } from './modules/appointment/appointment.routes.js'
 import { reportRouter } from './modules/reports/reports.routes.js'
 import { dashboardRouter } from './modules/dashboard/dashboard.routes.js'
@@ -64,6 +64,7 @@ apiRouter.use('/payments', paymentRouter)
 apiRouter.use('/statutory-payments', statutoryPaymentRouter)
 apiRouter.use('/payslips', payslipRouter)
 apiRouter.use('/noc', nocRouter)
+apiRouter.use('/experience-certificate', experienceCertificateRouter)
 apiRouter.use('/appointment-letter', appointmentRouter)
 apiRouter.use('/reports', reportRouter)
 apiRouter.use('/dashboard', dashboardRouter)

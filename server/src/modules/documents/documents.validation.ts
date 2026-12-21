@@ -11,6 +11,7 @@ export const documentCategorySchema = z.enum([
   'OFFER_LETTER',
   'EDUCATION',
   'EXPERIENCE',
+  'RELIEVING_LETTER',
   'CONTRACT',
   'LEAVE_ATTACHMENT',
   'OTHER',

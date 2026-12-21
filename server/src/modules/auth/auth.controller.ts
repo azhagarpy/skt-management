@@ -97,12 +97,13 @@ export const logout = asyncHandler(async (req: Request, res: Response) => {
 })
 
 export const forgotPassword = asyncHandler(async (req: Request, res: Response) => {
-  const { email } = req.body as ForgotPasswordInput
-  const result = await service.forgotPassword(email, !isProduction)
+  const { identifier } = req.body as ForgotPasswordInput
+  // The token is handed back only where no email is sent and nobody real signs in.
+  const result = await service.forgotPassword(identifier, !isProduction && env.MAIL_DRIVER === 'log')
   return sendSuccess(
     res,
     result,
-    'If an account exists for that address, a password reset link has been sent',
+    'If the account exists and has a registered email address, a password reset link has been sent to it',
   )
 })
 

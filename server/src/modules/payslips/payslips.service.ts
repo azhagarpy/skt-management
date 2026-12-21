@@ -3,7 +3,7 @@ import { pool, queryOne, queryRows, type Queryable } from '../../database/pool.j
 import { withTransaction } from '../../database/tx.js'
 import { monthLabel, todayIso } from '../../utils/dates.js'
 import { buildPdf, loadLetterhead, type Letterhead } from '../../utils/pdf.js'
-import { sha256 } from '../../utils/files.js'
+import { camelFilename, sha256 } from '../../utils/files.js'
 import { logger } from '../../utils/logger.js'
 import { env } from '../../config/env.js'
 import { recordAudit, type AuditContext } from '../audit/audit.service.js'
@@ -554,7 +554,7 @@ export async function sendPayslipsViaWhatsApp(
 
   for (const item of items) {
     const buffer = await renderPayslipPdf(await loadPayslipData(item, letterhead))
-    const filename = `payslip-${item.employee_code}-${run.year}-${String(run.month).padStart(2, '0')}.pdf`
+    const filename = camelFilename(`payslip-${item.employee_code}-${run.year}-${String(run.month).padStart(2, '0')}.pdf`)
 
     const outcome = await deliverDocument({
       organizationId: auth.organizationId,

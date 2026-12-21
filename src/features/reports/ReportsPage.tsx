@@ -21,6 +21,7 @@ import {
 import {
   DepartmentMultiSelector,
   EmployeeSelector,
+  LocationMultiSelector,
   MultiSelect,
   SectionMultiSelector,
   SupervisorSelector,
@@ -129,6 +130,7 @@ export default function ReportsPage() {
     to: '',
     departmentId: '',
     designationId: '',
+    locationId: '',
     employeeTypeId: '',
     supervisorId: '',
     employeeId: '',
@@ -527,6 +529,18 @@ export default function ReportsPage() {
                 id="report-section"
                 value={filters.designationId ? filters.designationId.split(',') : []}
                 onChange={(ids) => setFilter('designationId', ids.join(','))}
+              />
+            </Field>
+          ) : null}
+
+          {report?.filters.includes('locationId') ? (
+            <Field label="Location" htmlFor="report-location">
+              <LocationMultiSelector
+                departmentIds={filters.departmentId ? filters.departmentId.split(',') : []}
+                sectionIds={filters.designationId ? filters.designationId.split(',') : []}
+                id="report-location"
+                value={filters.locationId ? filters.locationId.split(',') : []}
+                onChange={(ids) => setFilter('locationId', ids.join(','))}
               />
             </Field>
           ) : null}

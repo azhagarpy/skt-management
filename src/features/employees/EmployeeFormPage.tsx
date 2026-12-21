@@ -19,13 +19,13 @@ import {
   SupervisorSelector,
 } from '../../components/forms/selectors'
 import { ExitTaxDialog, type ExitTaxPreview } from '../tax/ExitTaxDialog'
-import type { EmployeeDetail, EmploymentStatus } from '../../types/api'
+import type { EmployeeDetail, EmploymentStatus, SentForApproval } from '../../types/api'
 
 /**
  * Create and edit an employee.
  *
- * The same form serves both: on create it can also provision a login, which is
- * the only moment a temporary password is set.
+ * The same form serves both: on create a login is made too, under a username
+ * generated from the employee code.
  */
 
 const schema = z.object({
@@ -63,16 +63,18 @@ const schema = z.object({
   overtimeRateOverride: z.string().optional().or(z.literal('')),
   joiningDate: z.string().min(1, 'A joining date is required'),
   exitDate: z.string().optional().or(z.literal('')),
-  createUserAccount: z.boolean(),
-  userEmail: z.string().trim().email('Enter a valid email').optional().or(z.literal('')),
   userRole: z.enum(['SUPER_ADMIN', 'MANAGER', 'SUPERVISOR', 'EMPLOYEE']),
-  temporaryPassword: z.string().optional().or(z.literal('')),
+  temporaryPassword: z.string().min(10, 'Use at least 10 characters').max(128).optional().or(z.literal('')),
 })
 
 type FormValues = z.infer<typeof schema>
 
 /** The statuses of someone who has left but is still paid for their final month. */
 const hasLeft = (status: EmploymentStatus | undefined): boolean => status === 'RESIGNED' || status === 'TERMINATED'
+
+/** As the server generates it (employee-login.ts): the employee code at the company's domain. */
+const generatedUsername = (employeeCode: string): string =>
+  employeeCode.trim() ? `${employeeCode.trim().toLowerCase()}@sktransport.io` : ''
 
 /** Strips the empty strings the form uses for "not set" back to nulls. */
 function toPayload(values: FormValues, isEdit: boolean): Record<string, unknown> {
@@ -115,12 +117,8 @@ function toPayload(values: FormValues, isEdit: boolean): Record<string, unknown>
   }
 
   base.employeeCode = values.employeeCode.toUpperCase()
-  base.createUserAccount = values.createUserAccount
-  if (values.createUserAccount) {
-    base.userEmail = blank(values.userEmail) ?? blank(values.workEmail) ?? blank(values.personalEmail)
-    base.userRole = values.userRole
-    base.temporaryPassword = blank(values.temporaryPassword)
-  }
+  base.userRole = values.userRole
+  base.temporaryPassword = blank(values.temporaryPassword)
   return base
 }
 
@@ -181,8 +179,6 @@ export default function EmployeeFormPage() {
       overtimeRateOverride: '',
       joiningDate: '',
       exitDate: '',
-      createUserAccount: false,
-      userEmail: '',
       userRole: 'EMPLOYEE',
       temporaryPassword: '',
     },
@@ -220,8 +216,6 @@ export default function EmployeeFormPage() {
       overtimeRateOverride: existing.overtimeRateOverride !== null ? String(existing.overtimeRateOverride) : '',
       joiningDate: existing.joiningDate,
       exitDate: existing.exitDate ?? '',
-      createUserAccount: false,
-      userEmail: '',
       userRole: 'EMPLOYEE',
       temporaryPassword: '',
     })
@@ -292,7 +286,10 @@ export default function EmployeeFormPage() {
           `Changing ${sentForApproval.fields.join(', ')} needs an administrator's approval. It is applied once approved.`,
         )
       } else {
-        toast.success(isEdit ? 'Employee updated' : 'Employee created')
+        toast.success(
+          isEdit ? 'Employee updated' : 'Employee created',
+          isEdit ? undefined : `Username: ${generatedUsername(values.employeeCode)}`,
+        )
       }
 
       // Just marked as left, or the exit date moved - judged against the record
@@ -310,7 +307,8 @@ export default function EmployeeFormPage() {
         try {
           const formData = new FormData()
           formData.append('file', photoFile)
-          await upload(`/employees/${employeeId}/photo`, formData)
+          const uploaded = await upload<SentForApproval>(`/employees/${employeeId}/photo`, formData)
+          if (uploaded.data.changeRequest) toast.info('The new photo was sent for approval', uploaded.message)
         } catch (photoError) {
           toast.error(
             'The employee was saved, but the photo did not upload',
@@ -360,7 +358,7 @@ export default function EmployeeFormPage() {
     },
   })
 
-  const createUserAccount = watch('createUserAccount')
+  const username = generatedUsername(watch('employeeCode') ?? '')
 
   if (isEdit && isLoading) return <Spinner label="Loading employee" />
 
@@ -372,7 +370,7 @@ export default function EmployeeFormPage() {
         description={
           isEdit
             ? 'Structural changes are recorded in the employment history.'
-            : 'Create the employee record, and optionally a login for them.'
+            : 'Create the employee record and their login.'
         }
       />
 
@@ -720,47 +718,36 @@ export default function EmployeeFormPage() {
         </Card>
 
         {!isEdit ? (
-          <Card title="Login" description="Optional. The employee can sign in and manage their own documents.">
+          <Card title="Login" description="Created with the employee, so they can sign in and manage their own documents.">
             <div className="grid grid-2">
-              <Field label="Create a login" htmlFor="createUserAccount">
-                <label className="row" style={{ gap: '0.5rem', alignItems: 'center' }}>
-                  <input id="createUserAccount" type="checkbox" {...register('createUserAccount')} />
-                  <span>Create a user account</span>
-                </label>
+              <Field label="Username" htmlFor="username" hint="Generated from the employee code.">
+                <Input id="username" value={username} placeholder="Enter the employee code first" readOnly />
               </Field>
 
-              {createUserAccount ? (
-                <>
-                  <Field
-                    label="Login email"
-                    htmlFor="userEmail"
-                    error={errors.userEmail?.message}
-                    hint="Defaults to the work email address."
-                  >
-                    <Input id="userEmail" type="email" {...register('userEmail')} />
-                  </Field>
+              {teamOnly ? null : (
+                <Field label="Role" htmlFor="userRole">
+                  <Select id="userRole" {...register('userRole')}>
+                    <option value="EMPLOYEE">Employee</option>
+                    <option value="MANAGER">Manager</option>
+                    <option value="SUPERVISOR">Supervisor</option>
+                    <option value="SUPER_ADMIN">Super Admin</option>
+                  </Select>
+                </Field>
+              )}
 
-                  {teamOnly ? null : (
-                    <Field label="Role" htmlFor="userRole">
-                      <Select id="userRole" {...register('userRole')}>
-                        <option value="EMPLOYEE">Employee</option>
-                        <option value="MANAGER">Manager</option>
-                        <option value="SUPERVISOR">Supervisor</option>
-                        <option value="SUPER_ADMIN">Super Admin</option>
-                      </Select>
-                    </Field>
-                  )}
-
-                  <Field
-                    label="Temporary password"
-                    htmlFor="temporaryPassword"
-                    hint="Leave blank to generate one. The employee must change it at first sign-in."
-                  >
-                    <Input id="temporaryPassword" type="text" {...register('temporaryPassword')} />
-                  </Field>
-                </>
-              ) : null}
+              <Field
+                label="Temporary password"
+                htmlFor="temporaryPassword"
+                error={errors.temporaryPassword?.message}
+                hint="Leave blank to use the date of birth as DDMMYYYY, or the employee code in capitals when there is no date of birth. The employee must change it at first sign-in."
+              >
+                <Input id="temporaryPassword" type="text" autoComplete="off" {...register('temporaryPassword')} />
+              </Field>
             </div>
+            <p className="subtle" style={{ marginTop: '0.75rem' }}>
+              Password reset links go to the personal or work email entered above, not to the username. Fill in at least one
+              of them.
+            </p>
           </Card>
         ) : null}
 

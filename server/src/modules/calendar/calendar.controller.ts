@@ -237,6 +237,7 @@ export const getWeeklyOffCalendar = asyncHandler(async (req: Request, res: Respo
     repository.listEmployeesForWeeklyOffCalendar(clause, {
       departmentId: query.departmentId,
       designationId: query.designationId,
+      locationId: query.locationId,
       employeeTypeId: query.employeeTypeId,
       supervisorId: query.supervisorId,
       search: query.search,

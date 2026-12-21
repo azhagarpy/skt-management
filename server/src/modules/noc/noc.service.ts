@@ -6,7 +6,8 @@ import { recordAudit, type AuditContext } from '../audit/audit.service.js'
 import { PERMISSIONS } from '../auth/permissions.js'
 import { assertCanManageEmployee, resolveScope } from '../employees/employee-access.js'
 import type { AuthContext } from '../../types/express.js'
-import { renderNocPdf } from './noc-pdf.js'
+import { assertRelievingLetterVerified } from '../documents/documents.service.js'
+import { renderExperienceCertificatePdf, renderNocPdf, type NocData } from './noc-pdf.js'
 
 /** Everything printed on the certificate comes from the employee's record. */
 interface EmployeeForNoc {
@@ -31,16 +32,11 @@ export function cleanPurpose(value: string | undefined | null): string | null {
 }
 
 /**
- * Generates a No Objection Certificate for one employee. Restricted by the
- * route to people who can see every payslip (the administrator), and the
- * employee must belong to the caller's organization.
+ * What both certificates print. The caller must be an administrator, or the
+ * employee's supervisor or manager, and the employee's relieving letter must
+ * be on file and verified.
  */
-export async function generateNoc(
-  auth: AuthContext,
-  employeeId: string,
-  purpose: string | undefined,
-  context: AuditContext,
-) {
+async function loadCertificate(auth: AuthContext, employeeId: string): Promise<{ data: NocData }> {
   // A letter issued in the company's name: a supervisor may issue one for their
   // team, but not for themselves.
   const scope = resolveScope(auth, { all: PERMISSIONS.PAYSLIP_VIEW_ALL, team: PERMISSIONS.PAYSLIP_VIEW_TEAM })
@@ -59,31 +55,61 @@ export async function generateNoc(
     [employeeId, auth.organizationId],
   )
   if (!employee) throw ApiError.notFound('Employee')
+  await assertRelievingLetterVerified(employeeId)
 
-  const cleanedPurpose = cleanPurpose(purpose)
   const letterhead = await loadLetterhead(auth.organizationId)
   const name = [employee.first_name, employee.middle_name, employee.last_name].filter(Boolean).join(' ').replace(/\s+/g, ' ')
 
-  const buffer = await renderNocPdf({
-    letterhead,
-    employeeName: name,
-    employeeCode: employee.employee_code,
-    designation: employee.designation_name,
-    department: employee.department_name,
-    joiningDate: employee.joining_date,
-    exitDate: employee.exit_date,
-    isCurrent: employee.employment_status === 'ACTIVE' || employee.employment_status === 'ON_NOTICE',
-    purpose: cleanedPurpose,
-    issuedOn: todayIso(),
-  })
+  return {
+    data: {
+      letterhead,
+      employeeName: name,
+      employeeCode: employee.employee_code,
+      designation: employee.designation_name,
+      department: employee.department_name,
+      joiningDate: employee.joining_date,
+      exitDate: employee.exit_date,
+      isCurrent: employee.employment_status === 'ACTIVE' || employee.employment_status === 'ON_NOTICE',
+      purpose: null,
+      issuedOn: todayIso(),
+    },
+  }
+}
+
+/** Generates a No Objection Certificate for one employee. */
+export async function generateNoc(
+  auth: AuthContext,
+  employeeId: string,
+  purpose: string | undefined,
+  context: AuditContext,
+) {
+  const { data } = await loadCertificate(auth, employeeId)
+  const cleanedPurpose = cleanPurpose(purpose)
+  const buffer = await renderNocPdf({ ...data, purpose: cleanedPurpose })
 
   await recordAudit({
     ...context,
     action: 'NOC_GENERATED',
     entityType: 'employee',
-    entityId: employee.id,
-    newValues: { employeeCode: employee.employee_code, purpose: cleanedPurpose },
+    entityId: employeeId,
+    newValues: { employeeCode: data.employeeCode, purpose: cleanedPurpose },
   })
 
-  return { buffer, filename: `noc-${employee.employee_code}.pdf`, mimeType: 'application/pdf' }
+  return { buffer, filename: `noc-${data.employeeCode}.pdf`, mimeType: 'application/pdf' }
+}
+
+/** Generates an Experience Certificate for one employee. */
+export async function generateExperienceCertificate(auth: AuthContext, employeeId: string, context: AuditContext) {
+  const { data } = await loadCertificate(auth, employeeId)
+  const buffer = await renderExperienceCertificatePdf(data)
+
+  await recordAudit({
+    ...context,
+    action: 'EXPERIENCE_CERTIFICATE_GENERATED',
+    entityType: 'employee',
+    entityId: employeeId,
+    newValues: { employeeCode: data.employeeCode },
+  })
+
+  return { buffer, filename: `experience-certificate-${data.employeeCode}.pdf`, mimeType: 'application/pdf' }
 }

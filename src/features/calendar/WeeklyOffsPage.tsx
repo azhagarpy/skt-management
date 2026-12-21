@@ -10,7 +10,7 @@ import { get, post } from '../../lib/api'
 import { formatDate } from '../../lib/format'
 import { useToast } from '../../app/providers/ToastProvider'
 import { Button, Card, Field, Input, Modal, PageHeader } from '../../components/ui'
-import { DepartmentMultiSelector, SectionMultiSelector, SupervisorSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
+import { DepartmentMultiSelector, LocationMultiSelector, SectionMultiSelector, SupervisorSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
 import type { WeeklyOffCalendar } from '../../types/api'
 
 /**
@@ -75,6 +75,7 @@ function WeeklyOffAssignmentsCard() {
   const [range, setRange] = useState<VisibleRange | null>(null)
   const [departmentIds, setDepartmentIds] = useState<string[]>([])
   const [sectionIds, setSectionIds] = useState<string[]>([])
+  const [locationIds, setLocationIds] = useState<string[]>([])
   const [supplyTypeIds, setSupplyTypeIds] = useState<string[]>([])
   const [supervisorId, setSupervisorId] = useState('')
   const [search, setSearch] = useState('')
@@ -94,6 +95,7 @@ function WeeklyOffAssignmentsCard() {
         days: range.days,
         departmentId: idsParam(departmentIds),
         designationId: idsParam(sectionIds),
+        locationId: idsParam(locationIds),
         employeeTypeId: idsParam(supplyTypeIds),
         supervisorId: supervisorId || undefined,
         search: search || undefined,
@@ -189,6 +191,9 @@ function WeeklyOffAssignmentsCard() {
         </Field>
         <Field label="Section" htmlFor="woa-section">
           <SectionMultiSelector departmentIds={departmentIds} id="woa-section" value={sectionIds} onChange={setSectionIds} />
+        </Field>
+        <Field label="Location" htmlFor="woa-location">
+          <LocationMultiSelector departmentIds={departmentIds} sectionIds={sectionIds} id="woa-location" value={locationIds} onChange={setLocationIds} />
         </Field>
         <Field label="Supply type" htmlFor="woa-supply-type">
           <SupplyTypeMultiSelector id="woa-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />

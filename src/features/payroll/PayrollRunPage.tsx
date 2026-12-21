@@ -24,7 +24,7 @@ import {
   StatusBadge,
 } from '../../components/ui'
 import { DataTable, type Column } from '../../components/tables/DataTable'
-import { DepartmentMultiSelector, SectionMultiSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
+import { DepartmentMultiSelector, LocationMultiSelector, SectionMultiSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
 import type { PayrollItem, PayrollItemTotals, PayrollRun } from '../../types/api'
 import { StatutoryPaymentsCard } from './StatutoryPaymentsCard'
 import { StructureDaysCell } from './StructureParts'
@@ -55,6 +55,7 @@ export default function PayrollRunPage() {
   const [search, setSearch] = useState('')
   const [departmentIds, setDepartmentIds] = useState<string[]>([])
   const [sectionIds, setSectionIds] = useState<string[]>([])
+  const [locationIds, setLocationIds] = useState<string[]>([])
   const [supplyTypeIds, setSupplyTypeIds] = useState<string[]>([])
   const [paymentStatus, setPaymentStatus] = useState('')
   const [confirm, setConfirm] = useState<null | 'approve' | 'lock' | 'unlock' | 'delete'>(null)
@@ -77,6 +78,7 @@ export default function PayrollRunPage() {
     search: search || undefined,
     departmentId: idsParam(departmentIds),
     designationId: idsParam(sectionIds),
+    locationId: idsParam(locationIds),
     employeeTypeId: idsParam(supplyTypeIds),
     paymentStatus: paymentStatus || undefined,
   }
@@ -346,7 +348,7 @@ export default function PayrollRunPage() {
 
   // With any filter on, the figures are those of the employees the filters
   // match - every page of them - rather than the whole run's.
-  const filtered = Boolean(search.trim() || departmentIds.length || sectionIds.length || supplyTypeIds.length || paymentStatus)
+  const filtered = Boolean(search.trim() || departmentIds.length || sectionIds.length || locationIds.length || supplyTypeIds.length || paymentStatus)
   const listTotals = meta?.totals as PayrollItemTotals | undefined
   const figures =
     filtered && listTotals && run
@@ -581,6 +583,9 @@ export default function PayrollRunPage() {
           </Field>
           <Field label="Section" htmlFor="run-section">
             <SectionMultiSelector departmentIds={departmentIds} id="run-section" value={sectionIds} onChange={setSectionIds} />
+          </Field>
+          <Field label="Location" htmlFor="run-location">
+            <LocationMultiSelector departmentIds={departmentIds} sectionIds={sectionIds} id="run-location" value={locationIds} onChange={setLocationIds} />
           </Field>
           <Field label="Supply type" htmlFor="run-supply-type">
             <SupplyTypeMultiSelector id="run-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />

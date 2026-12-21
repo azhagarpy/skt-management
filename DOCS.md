@@ -363,19 +363,51 @@ The structure is a hierarchy: a **department** holds **sections**, and a section
 **locations**. A section is created inside a department and a location inside a section;
 on the employee form the section list shows only the chosen department's sections, and the
 location list only the chosen section's locations. Every Section filter likewise offers only
-the sections of the departments picked beside it. Sections and locations created before the
+the sections of the departments picked beside it, and the Location filter after it only the
+locations of those sections. Sections and locations created before the
 hierarchy existed show as *Not placed yet* until an administrator edits them into place.
 
 **Categories** (Organization → Categories) is a list an administrator manages. An
 employee's category is printed as the **Designation** on the Letter of Appointment (the
 section is printed until a category is set).
 
-**Who edits what** — a supervisor or manager can fill in any employee detail that is still
-empty. A detail that already has a value is changed by an administrator: when a supervisor
-or manager changes one and saves, the empty details they filled are saved and the rest is
-sent as a change request. Administrators approve or reject it under Employees → Change
-requests (approving writes the change, with history and audit as a normal edit); the person
-who asked can withdraw it while it waits.
+**Who edits what** — an employee fills in their own details the first time, under My Profile,
+and a supervisor or manager can fill in any detail that is still empty. A detail that already
+has a value is changed only by an administrator (`employee.update`): when anyone else changes
+one and saves, the empty details they filled are saved and the rest is sent as a change
+request. This covers personal and contact details, addresses, the emergency contact, PAN,
+Aadhaar, bank account, PF, ESI and the photo. Administrators approve or reject under
+Employees → Change requests (approving writes the change, with history and audit as a normal
+edit); the person who asked can follow it, or withdraw it while it waits, on the same list or
+on My Profile → *Change requests*.
+
+**Logins** — every new employee, added on the form or by bulk import, gets a login. The
+username is the employee ID at `@sktransport.io` (SENT0583 signs in as
+`sent0583@sktransport.io`) and is shown on the Login card. Unless a temporary password is
+typed, the first password is the date of birth as DDMMYYYY, or the employee ID in capitals
+when there is no date of birth. It must be changed at first sign-in.
+
+**Forgot password** — asks for the username, employee ID or registered email, and mails a
+one-time link to the personal email on the employee's record, or the work email when there is
+no personal one. A generated username is not a mailbox, so an employee with neither email
+cannot reset by themselves. Nothing is sent until `MAIL_DRIVER=smtp` and the `SMTP_*`
+settings are filled in (`server/.env`); the page always answers the same way, so it does not
+reveal which accounts exist.
+
+**Relieving letter** — a required document for every employee, and part of profile
+completion. The latest upload counts, and it is verified or rejected like any other document.
+Payslips & Letters issues a **No Objection Certificate** or an **Experience Certificate** only
+once the letter is verified, and only to a supervisor or higher.
+
+**Reports** — *Employee Master* carries every employee detail and exports to Excel from
+Reports or from the Employees page. Aadhaar, PAN and account numbers are masked, except in an
+export made by someone allowed to view sensitive details, which is audited. The *Holiday*
+report shows, for each holiday, how many employees were paid for it (eligible) and how many
+employed that day were not (ineligible: absent, on leave, weekly off or lost to the sandwich
+rule). The counts follow the filters picked.
+
+**File names** — every downloaded file is named in camelCase, with no spaces, underscores or
+hyphens: `payslipSENT0583Mar2026.pdf`.
 
 ## Behaviour that looks like a bug but isn't
 

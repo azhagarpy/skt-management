@@ -9,6 +9,7 @@ import { ApiError } from '../../utils/api-error.js'
 import { auditContextFrom } from '../audit/audit.service.js'
 import { PERMISSIONS } from '../auth/permissions.js'
 import * as service from './payslips.service.js'
+import { attachmentDisposition } from '../../utils/files.js'
 
 export const payslipRouter = Router()
 payslipRouter.use(authenticate)
@@ -65,7 +66,7 @@ payslipRouter.get(
 
     res.setHeader('Content-Type', file.mimeType)
     res.setHeader('Content-Length', String(file.buffer.length))
-    res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`)
+    res.setHeader('Content-Disposition', attachmentDisposition(file.filename))
     res.setHeader('Cache-Control', 'private, no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.send(file.buffer)
@@ -83,7 +84,7 @@ payslipRouter.post(
 
     res.setHeader('Content-Type', file.mimeType)
     res.setHeader('Content-Length', String(file.buffer.length))
-    res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`)
+    res.setHeader('Content-Disposition', attachmentDisposition(file.filename))
     res.setHeader('Cache-Control', 'private, no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.send(file.buffer)
@@ -117,7 +118,7 @@ payslipRouter.get(
 
     res.setHeader('Content-Type', file.mimeType)
     res.setHeader('Content-Length', String(file.buffer.length))
-    res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`)
+    res.setHeader('Content-Disposition', attachmentDisposition(file.filename))
     res.setHeader('Cache-Control', 'private, no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.send(file.buffer)

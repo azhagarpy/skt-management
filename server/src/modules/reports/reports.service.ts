@@ -4,6 +4,7 @@ import { pool, queryOne, queryRows } from '../../database/pool.js'
 import { buildPaginated } from '../../utils/pagination.js'
 import { isoDateSchema } from '../employees/employees.validation.js'
 import { PERMISSIONS } from '../auth/permissions.js'
+import { maskAadhaar, maskAccountNumber, maskPan } from '../../utils/mask.js'
 import { resolveScope, scopeClause, type EmployeeScope } from '../employees/employee-access.js'
 import type { AuthContext } from '../../types/express.js'
 import {
@@ -52,10 +53,10 @@ export const reportFilterSchema = z.object({
   toMonth: z.string().regex(MONTH_PATTERN, 'Choose a month as YYYY-MM').optional(),
   departmentId: idListParam.optional(),
   designationId: idListParam.optional(),
+  locationId: idListParam.optional(),
   employeeTypeId: idListParam.optional(),
   supervisorId: z.string().uuid().optional(),
   employeeId: z.string().uuid().optional(),
-  locationId: z.string().uuid().optional(),
   employmentStatus: z.enum(['ACTIVE', 'INACTIVE', 'ON_NOTICE', 'RESIGNED', 'TERMINATED']).optional(),
   attendanceStatus: z
     .enum(['PRESENT', 'ABSENT', 'ON_LEAVE', 'HALF_DAY_LEAVE', 'HOLIDAY', 'WEEKLY_OFF'])
@@ -100,7 +101,7 @@ const FILTER_SQL: Partial<Record<FilterKey, (paramIndex: number) => string>> = {
   employeeTypeId: (index) => `e.employee_type_id = ANY($${index}::uuid[])`,
   supervisorId: (index) => `e.supervisor_id = $${index}`,
   employeeId: (index) => `e.id = $${index}`,
-  locationId: (index) => `e.location_id = $${index}`,
+  locationId: (index) => `e.location_id = ANY($${index}::uuid[])`,
   employmentStatus: (index) => `e.employment_status = $${index}`,
   attendanceStatus: (index) => `a.status = $${index}`,
   leaveStatus: (index) => `r.status = $${index}`,
@@ -243,6 +244,22 @@ function dropEmptyColumns(definition: ReportDefinition, rows: ReportRow[]): Repo
     (column) => !column.dropWhenEmpty || rows.some((row) => row[column.key] !== null && row[column.key] !== undefined),
   )
   return columns.length === definition.columns.length ? definition : { ...definition, columns }
+}
+
+const MASKS = { AADHAAR: maskAadhaar, PAN: maskPan, ACCOUNT: maskAccountNumber } as const
+
+/** Masks the identity and account numbers in a report's sensitive columns. */
+export function maskSensitiveColumns(definition: ReportDefinition, rows: ReportRow[]): ReportRow[] {
+  const sensitive = definition.columns.filter((column) => column.sensitive)
+  if (sensitive.length === 0) return rows
+  return rows.map((row) => {
+    const masked = { ...row }
+    for (const column of sensitive) {
+      const mask = MASKS[column.sensitive as keyof typeof MASKS]
+      masked[column.key] = mask(row[column.key] as string | null)
+    }
+    return masked
+  })
 }
 
 /** A report carrying sensitive data needs its extra permission as well. */
@@ -462,7 +479,7 @@ export async function runReport(auth: AuthContext, key: string, filters: ReportF
     grandTotals = grandTotalsFrom(definition, countRow)
   }
 
-  const paginated = buildPaginated(rows, total, filters.page, filters.pageSize)
+  const paginated = buildPaginated(maskSensitiveColumns(definition, rows), total, filters.page, filters.pageSize)
 
   return {
     key: definition.key,
@@ -528,7 +545,9 @@ export async function runReportForExport(
   const resolved = resolveDefinition(found, queryFilters)
   const loaded = await loadAllRows(resolved, auth, scope, queryFilters)
   const enrich = ENRICH_BY_REPORT[resolved.key]
-  const rows = enrich ? await enrich(auth.organizationId, loaded, queryFilters) : loaded
+  const enriched = enrich ? await enrich(auth.organizationId, loaded, queryFilters) : loaded
+  // An export is audited, so it may carry the full numbers for someone allowed to see them.
+  const rows = auth.has(PERMISSIONS.SENSITIVE_DATA_VIEW) ? enriched : maskSensitiveColumns(resolved, enriched)
 
   const definition = chooseColumns(enrich ? dropEmptyColumns(resolved, rows) : resolved, filters.columns)
   return { definition, rows, totals: computeTotals(definition, rows) }

@@ -11,6 +11,7 @@ import { PERMISSIONS } from '../auth/permissions.js'
 import * as service from './reports.service.js'
 import { ApiError } from '../../utils/api-error.js'
 import { describeFilters, toCsv, toExcel, toPdf, toPfEcr, type ExportPayload } from './report-exporters.js'
+import { attachmentDisposition } from '../../utils/files.js'
 
 const keyParam = z.object({ key: z.string().trim().min(2).max(60) })
 
@@ -97,9 +98,10 @@ reportRouter.get(
       )
       summaryFilters.departmentId = departments.map((department) => department.name).join(', ')
     }
-    // Sections and supply types likewise, by name.
+    // Sections, locations and supply types likewise, by name.
     for (const [key, table] of [
       ['designationId', 'designations'],
+      ['locationId', 'locations'],
       ['employeeTypeId', 'employee_types'],
     ] as const) {
       const ids = query[key]
@@ -165,7 +167,7 @@ reportRouter.get(
     const filename = `${query.format === 'ecr' ? 'pf-ecr' : definition.key}-${period}.${extension}`
     res.setHeader('Content-Type', mimeType)
     res.setHeader('Content-Length', String(buffer.length))
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
+    res.setHeader('Content-Disposition', attachmentDisposition(filename))
     res.setHeader('Cache-Control', 'private, no-store')
     if (ecrSummary) {
       // Lets the screen tell the user how many members had no UAN and were left out.

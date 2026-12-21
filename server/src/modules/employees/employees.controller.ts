@@ -98,21 +98,25 @@ export const createEmployee = asyncHandler(async (req: Request, res: Response) =
   return sendCreated(res, data, 'Employee created successfully')
 })
 
+/** What a save says when part or all of it had to go to an administrator. */
+function savedMessage(changeRequest: { fields: string[] } | null, saved: string): string {
+  return changeRequest
+    ? `Changing ${changeRequest.fields.join(', ')} needs an administrator: the request has been sent for approval.`
+    : saved
+}
+
 export const updateEmployee = asyncHandler(async (req: Request, res: Response) => {
   const auth = requireAuth(req)
   const employeeId = targetEmployeeId(auth, req.params.id)
   const data = await service.updateEmployee(auth, employeeId, req.body as UpdateEmployeeInput, auditContextFrom(req))
-  const message = data.changeRequest
-    ? `Saved. Changing ${data.changeRequest.fields.join(', ')} needs an administrator: the request has been sent for approval.`
-    : 'Employee updated successfully'
-  return sendSuccess(res, data, message)
+  return sendSuccess(res, data, savedMessage(data.changeRequest, 'Employee updated successfully'))
 })
 
 export const updateOwnProfile = asyncHandler(async (req: Request, res: Response) => {
   const auth = requireAuth(req)
   const employeeId = requireOwnEmployeeId(auth)
   const data = await service.updateOwnProfile(auth, employeeId, req.body as UpdateOwnProfileInput, auditContextFrom(req))
-  return sendSuccess(res, data, 'Profile updated successfully')
+  return sendSuccess(res, data, savedMessage(data.changeRequest, 'Profile updated successfully'))
 })
 
 export const deleteEmployee = asyncHandler(async (req: Request, res: Response) => {
@@ -128,21 +132,21 @@ export const upsertAddress = asyncHandler(async (req: Request, res: Response) =>
   const auth = requireAuth(req)
   const employeeId = targetEmployeeId(auth, req.params.id)
   await assertCanEditDetails(auth, employeeId)
-  const data = await service.upsertAddress(auth, employeeId, req.body as AddressInput, auditContextFrom(req))
-  return sendSuccess(res, data, 'Address saved successfully')
+  const changeRequest = await service.upsertAddress(auth, employeeId, req.body as AddressInput, auditContextFrom(req))
+  return sendSuccess(res, { changeRequest }, savedMessage(changeRequest, 'Address saved successfully'))
 })
 
 export const upsertEmergencyContact = asyncHandler(async (req: Request, res: Response) => {
   const auth = requireAuth(req)
   const employeeId = targetEmployeeId(auth, req.params.id)
   await assertCanEditDetails(auth, employeeId)
-  const data = await service.upsertEmergencyContact(
+  const changeRequest = await service.upsertEmergencyContact(
     auth,
     employeeId,
     req.body as EmergencyContactInput,
     auditContextFrom(req),
   )
-  return sendSuccess(res, data, 'Emergency contact saved successfully')
+  return sendSuccess(res, { changeRequest }, savedMessage(changeRequest, 'Emergency contact saved successfully'))
 })
 
 /**
@@ -170,15 +174,15 @@ export const uploadEmployeePhoto = asyncHandler(async (req: Request, res: Respon
   if (!req.file) throw ApiError.badRequest('Attach a PNG or JPEG photo under the "file" field')
 
   const data = await service.uploadEmployeePhoto(auth, employeeId, req.file, auditContextFrom(req))
-  return sendSuccess(res, data, 'Photo updated successfully')
+  return sendSuccess(res, data, savedMessage(data.changeRequest, 'Photo updated successfully'))
 })
 
 export const removeEmployeePhoto = asyncHandler(async (req: Request, res: Response) => {
   const auth = requireAuth(req)
   const employeeId = targetEmployeeId(auth, req.params.id)
   await assertCanEditDetails(auth, employeeId)
-  await service.removeEmployeePhoto(auth, employeeId, auditContextFrom(req))
-  return sendNoContent(res, 'Photo removed successfully')
+  const changeRequest = await service.removeEmployeePhoto(auth, employeeId, auditContextFrom(req))
+  return sendSuccess(res, { changeRequest }, savedMessage(changeRequest, 'Photo removed successfully'))
 })
 
 export const addJobHistory = asyncHandler(async (req: Request, res: Response) => {

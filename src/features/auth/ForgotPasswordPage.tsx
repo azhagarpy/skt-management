@@ -7,7 +7,7 @@ import { post } from '../../lib/api'
 import { Button, Field, Input } from '../../components/ui'
 
 const schema = z.object({
-  email: z.string().trim().email('Enter a valid email address'),
+  identifier: z.string().trim().min(1, 'Enter your username, employee ID or email').max(254),
 })
 
 type FormValues = z.infer<typeof schema>
@@ -18,16 +18,23 @@ export default function ForgotPasswordPage() {
   // without an email provider.
   const [devToken, setDevToken] = useState<string | null>(null)
 
+  const [formError, setFormError] = useState<string | null>(null)
+
   const {
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: { email: '' } })
+  } = useForm<FormValues>({ resolver: zodResolver(schema), defaultValues: { identifier: '' } })
 
   const onSubmit = handleSubmit(async (values) => {
-    const response = await post<{ resetToken?: string }>('/auth/forgot-password', values)
-    setDevToken(response.data?.resetToken ?? null)
-    setSent(true)
+    setFormError(null)
+    try {
+      const response = await post<{ resetToken?: string }>('/auth/forgot-password', values)
+      setDevToken(response.data?.resetToken ?? null)
+      setSent(true)
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Unable to send the reset link')
+    }
   })
 
   return (
@@ -38,7 +45,9 @@ export default function ForgotPasswordPage() {
         {sent ? (
           <>
             <p className="auth-subtitle">
-              If an account exists for that address, a password reset link has been sent. The link expires shortly.
+              If the account exists, a password reset link has been sent to the email address registered on the employee's
+              record. The link expires shortly. If nothing arrives, check your spam folder, or ask your administrator
+              whether an email address is registered for you.
             </p>
             {devToken ? (
               <div className="alert alert-info">
@@ -57,10 +66,16 @@ export default function ForgotPasswordPage() {
           </>
         ) : (
           <form onSubmit={onSubmit} className="auth-form" noValidate>
-            <p className="auth-subtitle">Enter your work email address and we will send you a reset link.</p>
+            <p className="auth-subtitle">Enter your username or employee ID and we will send a reset link to your registered email address.</p>
 
-            <Field label="Email address" htmlFor="email" error={errors.email?.message} required>
-              <Input id="email" type="email" autoComplete="email" autoFocus {...register('email')} />
+            {formError ? (
+              <div className="alert alert-error" role="alert">
+                {formError}
+              </div>
+            ) : null}
+
+            <Field label="Username, employee ID or email" htmlFor="identifier" error={errors.identifier?.message} required>
+              <Input id="identifier" autoComplete="username" autoCapitalize="none" autoFocus {...register('identifier')} />
             </Field>
 
             <Button type="submit" loading={isSubmitting} block>

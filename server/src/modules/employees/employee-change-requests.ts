@@ -7,21 +7,36 @@ import { PERMISSIONS } from '../auth/permissions.js'
 import { notifyRole, notifyUser } from '../notifications/notifications.service.js'
 import type { AuthContext } from '../../types/express.js'
 import { assertEmployeeInScope, resolveScope, scopeClause } from './employee-access.js'
-import type { EmployeeRow } from './employees.repository.js'
+import { findEmployeeById, updateEmployee as updateEmployeeRow, type EmployeeRow } from './employees.repository.js'
 import type { EmployeeChangeRequestListQuery, UpdateEmployeeInput } from './employees.validation.js'
-import { updateEmployee } from './employees.service.js'
+import { updateEmployee, writeAddress, writeEmergencyContact } from './employees.service.js'
+import {
+  changedSectionFields,
+  classifySection,
+  isSectionKey,
+  SECTIONS,
+  showSectionValue,
+  type SectionKey,
+  type SectionValues,
+} from './employee-sections.js'
+import { writeIdentitySection } from '../documents/documents.service.js'
+import { storage } from '../documents/storage.service.js'
+import { logger } from '../../utils/logger.js'
 
 /**
  * Employee change requests.
  *
- * A supervisor or manager may fill in an employee's details that are still
- * empty, but a detail that already has a value is changed only by an
- * administrator (anyone holding `employee.update`). When a supervisor's edit
- * touches such a detail, that part of the edit is taken out and sent here as
- * a request; the rest is saved straight away. The administrator approves it -
- * which writes the change through the ordinary update, history and audit
- * included - or rejects it. The person who asked may withdraw it while it is
- * still open.
+ * Employees, supervisors and managers may fill in details that are still
+ * empty - their own, or their team's - but a detail that already has a value
+ * is changed only by an administrator (anyone holding `employee.update`). When
+ * an edit touches such a detail, that part of the edit is taken out and sent
+ * here as a request; the rest is saved straight away. The administrator
+ * approves it - which writes the change through the ordinary update, history
+ * and audit included - or rejects it. The person who asked may withdraw it
+ * while it is still open.
+ *
+ * A request holds plain fields (FIELDS), whole sections (employee-sections.ts)
+ * and, for a photo, the uploaded file waiting in storage.
  */
 
 type Field = Exclude<keyof UpdateEmployeeInput, 'changeReason'>
@@ -127,10 +142,52 @@ export interface EmployeeChangeRequestSummary {
   fields: string[]
 }
 
+/** A new photo waiting for approval, or a request to take the photo away. */
+export type PhotoChange = { storageKey: string; contentType: string } | { remove: true }
+
+export type RequestedChanges = Partial<UpdateEmployeeInput> &
+  Partial<Record<SectionKey, SectionValues>> & { photo?: PhotoChange }
+
+function changeLabel(key: string): string {
+  if (key === 'photo') return 'Photo'
+  if (isSectionKey(key)) return SECTIONS[key].label
+  return FIELDS[key as Field]?.label ?? key
+}
+
+/** Whether the caller changes filled details themselves, or has to ask. */
+export function changesDirectly(auth: AuthContext): boolean {
+  return auth.has(PERMISSIONS.EMPLOYEE_UPDATE)
+}
+
+/**
+ * Decides one section's save. WRITE: the caller may save it now. UNCHANGED:
+ * there is nothing to save. Otherwise the change needed an administrator, and
+ * the request made for it is returned.
+ */
+export async function routeSectionChange(
+  auth: AuthContext,
+  employeeId: string,
+  section: SectionKey,
+  current: SectionValues | null,
+  next: SectionValues,
+  context: AuditContext,
+): Promise<'WRITE' | 'UNCHANGED' | EmployeeChangeRequestSummary> {
+  if (changesDirectly(auth)) return 'WRITE'
+  const kind = classifySection(section, current, next)
+  if (kind === 'UNCHANGED') return 'UNCHANGED'
+  if (kind === 'FILLS_EMPTY') return 'WRITE'
+  return withTransaction(async (tx) => {
+    const existing = await findEmployeeById(employeeId, auth.organizationId, tx)
+    if (!existing) throw ApiError.notFound('Employee')
+    return createEmployeeChangeRequest(auth, existing, { [section]: next }, null, context, tx, { [section]: current })
+  })
+}
+
 interface ChangeRequestRow {
   id: string
   organization_id: string
   employee_id: string
+  employee_user_id: string | null
   employee_code: string
   first_name: string
   last_name: string | null
@@ -148,7 +205,7 @@ interface ChangeRequestRow {
 }
 
 const SELECT = `
-  SELECT r.*, e.employee_code, e.first_name, e.last_name, d.name AS department_name,
+  SELECT r.*, e.user_id AS employee_user_id, e.employee_code, e.first_name, e.last_name, d.name AS department_name,
          ru.full_name AS requested_by_name, vu.full_name AS reviewed_by_name
     FROM employee_change_requests r
     JOIN employees e ON e.id = r.employee_id
@@ -192,20 +249,54 @@ function display(field: Field, value: unknown, names: Map<string, string>): stri
   return String(value)
 }
 
+/** The stored file of a requested photo, if the request carries one. */
+function photoKey(row: ChangeRequestRow): string | null {
+  const photo = row.changes.photo as PhotoChange | undefined
+  return photo && 'storageKey' in photo ? photo.storageKey : null
+}
+
+function presentChange(row: ChangeRequestRow, key: string, names: Map<string, string>) {
+  if (key === 'photo') {
+    return [
+      {
+        field: key,
+        label: 'Photo',
+        from: row.previous.photo ? 'Current photo' : '—',
+        to: photoKey(row) ? 'New photo' : 'Removed',
+      },
+    ]
+  }
+  if (isSectionKey(key)) {
+    const next = row.changes[key] as SectionValues
+    const current = (row.previous[key] ?? null) as SectionValues | null
+    return changedSectionFields(key, current, next).map((field) => ({
+      field: `${key}.${field}`,
+      label: `${SECTIONS[key].label}: ${SECTIONS[key].fields[field]?.label ?? field}`,
+      from: showSectionValue(key, field, current?.[field]),
+      to: showSectionValue(key, field, next[field]),
+    }))
+  }
+  const field = key as Field
+  return [
+    {
+      field: key,
+      label: FIELDS[field]?.label ?? key,
+      from: display(field, row.previous[field], names),
+      to: display(field, row.changes[field], names),
+    },
+  ]
+}
+
 function present(row: ChangeRequestRow, auth: AuthContext, names: Map<string, string>) {
-  const fields = Object.keys(row.changes) as Field[]
   return {
     id: row.id,
     employeeId: row.employee_id,
     employeeCode: row.employee_code,
     employeeName: [row.first_name, row.last_name].filter(Boolean).join(' '),
     departmentName: row.department_name,
-    changes: fields.map((field) => ({
-      field,
-      label: FIELDS[field]?.label ?? field,
-      from: display(field, row.previous[field], names),
-      to: display(field, row.changes[field], names),
-    })),
+    changes: Object.keys(row.changes).flatMap((key) => presentChange(row, key, names)),
+    /** A photo waits with the request, at /employees/change-requests/:id/photo. */
+    hasPhoto: row.status === 'PENDING' && photoKey(row) !== null,
     reason: row.reason,
     status: row.status,
     requestedByName: row.requested_by_name,
@@ -231,17 +322,33 @@ async function presentAll(rows: ChangeRequestRow[], auth: AuthContext) {
   return rows.map((row) => present(row, auth, names))
 }
 
-/** Records the part of a supervisor's edit that needs an administrator, and tells the administrators. */
+/**
+ * Records the part of an edit that needs an administrator, and tells the
+ * administrators. `sectionsBefore` is what the sections it changes hold now.
+ */
 export async function createEmployeeChangeRequest(
   auth: AuthContext,
   existing: EmployeeRow,
-  changes: Partial<UpdateEmployeeInput>,
+  changes: RequestedChanges,
   reason: string | null,
   context: AuditContext,
   tx: Queryable,
+  sectionsBefore: Partial<Record<SectionKey, SectionValues | null>> = {},
 ): Promise<EmployeeChangeRequestSummary> {
   const previous: Record<string, unknown> = {}
-  for (const field of Object.keys(changes) as Field[]) previous[field] = currentValue(existing, field)
+  for (const key of Object.keys(changes)) {
+    if (key === 'photo') previous[key] = existing.photo_path !== null
+    else if (isSectionKey(key)) previous[key] = sectionsBefore[key] ?? null
+    else previous[key] = currentValue(existing, key as Field)
+  }
+
+  const waiting = await queryOne<{ id: string }>(
+    tx,
+    `SELECT id FROM employee_change_requests
+      WHERE employee_id = $1 AND status = 'PENDING' AND changes = $2::jsonb LIMIT 1`,
+    [existing.id, JSON.stringify(changes)],
+  )
+  if (waiting) throw ApiError.conflict('This change has already been sent and is waiting for an administrator.')
 
   const row = await queryOne<{ id: string }>(
     tx,
@@ -250,7 +357,7 @@ export async function createEmployeeChangeRequest(
     [auth.organizationId, existing.id, JSON.stringify(changes), JSON.stringify(previous), reason, auth.userId],
   )
   const id = (row as { id: string }).id
-  const labels = Object.keys(changes).map((field) => FIELDS[field as Field]?.label ?? field)
+  const labels = Object.keys(changes).map(changeLabel)
 
   await recordAudit(
     {
@@ -282,8 +389,79 @@ export async function createEmployeeChangeRequest(
   return { id, fields: labels }
 }
 
+/** Whose requests the caller may see: everyone's, their team's, or their own. */
+function requestScope(auth: AuthContext) {
+  return resolveScope(auth, {
+    all: PERMISSIONS.EMPLOYEE_UPDATE,
+    team: PERMISSIONS.EMPLOYEE_UPDATE_TEAM,
+    self: PERMISSIONS.EMPLOYEE_UPDATE_SELF,
+  })
+}
+
+/** The photo an open request asks for, so it can be looked at before deciding. */
+export async function readRequestedPhoto(auth: AuthContext, id: string): Promise<{ buffer: Buffer; mimeType: string }> {
+  const request = await findRequest(id, auth.organizationId)
+  if (!request) throw ApiError.notFound('Change request')
+  await assertEmployeeInScope(auth, request.employee_id, requestScope(auth))
+  const photo = request.changes.photo as PhotoChange | undefined
+  if (request.status !== 'PENDING' || !photo || !('storageKey' in photo)) throw ApiError.notFound('Photo')
+  return { buffer: await storage.get(photo.storageKey), mimeType: photo.contentType }
+}
+
+/** Best effort: a stale file is harmless, a failed request is not. */
+async function discardFile(key: string | null): Promise<void> {
+  if (!key) return
+  await storage.delete(key).catch((error: unknown) => logger.warn({ error, key }, 'Could not delete a stored photo'))
+}
+
+/** Writes an approved request's sections and photo. Returns the photo file it replaced, to be deleted after. */
+async function applySections(
+  auth: AuthContext,
+  request: ChangeRequestRow,
+  context: AuditContext,
+  tx: Queryable,
+): Promise<string | null> {
+  for (const [key, value] of Object.entries(request.changes)) {
+    if (!isSectionKey(key)) continue
+    const values = value as SectionValues
+    if (key === 'currentAddress' || key === 'permanentAddress') {
+      await writeAddress(request.employee_id, values as never, context, tx)
+    } else if (key === 'emergencyContact') {
+      await writeEmergencyContact(request.employee_id, values as never, context, tx)
+    } else {
+      await writeIdentitySection(auth.organizationId, request.employee_id, key, values, context, tx)
+    }
+  }
+
+  const photo = request.changes.photo as PhotoChange | undefined
+  if (!photo) return null
+  const before = await findEmployeeById(request.employee_id, auth.organizationId, tx)
+  const added = 'storageKey' in photo ? photo : null
+  await updateEmployeeRow(
+    request.employee_id,
+    auth.organizationId,
+    {
+      photo_path: added?.storageKey ?? null,
+      photo_mime_type: added?.contentType ?? null,
+      photo_updated_at: added ? new Date() : null,
+      updated_by: auth.userId,
+    },
+    tx,
+  )
+  await recordAudit(
+    {
+      ...context,
+      action: added ? 'EMPLOYEE_PHOTO_UPDATED' : 'EMPLOYEE_PHOTO_REMOVED',
+      entityType: 'employee',
+      entityId: request.employee_id,
+    },
+    tx,
+  )
+  return before?.photo_path ?? null
+}
+
 export async function listEmployeeChangeRequests(auth: AuthContext, query: EmployeeChangeRequestListQuery) {
-  const scope = resolveScope(auth, { all: PERMISSIONS.EMPLOYEE_UPDATE, team: PERMISSIONS.EMPLOYEE_UPDATE_TEAM })
+  const scope = requestScope(auth)
   const clause = scopeClause(auth, scope, 'e', 1)
   const params: unknown[] = [...clause.params]
   const conditions = [`(${clause.sql})`]
@@ -319,16 +497,18 @@ export async function reviewEmployeeChangeRequest(
   await assertEmployeeInScope(auth, request.employee_id, 'ALL')
   if (request.status !== 'PENDING') throw ApiError.conflict('This request has already been decided or withdrawn.')
 
-  if (decision === 'APPROVED') {
+  const plainFields = Object.fromEntries(Object.entries(request.changes).filter(([key]) => key in FIELDS))
+  if (decision === 'APPROVED' && Object.keys(plainFields).length > 0) {
     // The ordinary update writes it, so history, audit and every check apply.
     await updateEmployee(
       auth,
       request.employee_id,
-      { ...(request.changes as UpdateEmployeeInput), changeReason: request.reason ?? undefined },
+      { ...(plainFields as UpdateEmployeeInput), changeReason: request.reason ?? undefined },
       context,
     )
   }
 
+  let replacedPhoto: string | null = null
   const reviewed = await withTransaction(async (tx) => {
     const closed = await queryOne<{ id: string }>(
       tx,
@@ -339,6 +519,7 @@ export async function reviewEmployeeChangeRequest(
       [id, auth.organizationId, decision, auth.userId, note],
     )
     if (!closed) throw ApiError.conflict('This request has already been decided or withdrawn.')
+    if (decision === 'APPROVED') replacedPhoto = await applySections(auth, request, context, tx)
 
     await recordAudit(
       {
@@ -361,7 +542,8 @@ export async function reviewEmployeeChangeRequest(
           type: 'EMPLOYEE_CHANGE_REVIEWED',
           title: `Employee change ${outcome}`,
           body: `Your request to change details for ${employeeName} (${request.employee_code}) was ${outcome}${note ? `: ${note}` : '.'}`,
-          link: '/employees?view=requests',
+          // An employee has no employee list; their requests are on their own profile.
+          link: request.requested_by === request.employee_user_id ? '/my-profile' : '/employees?view=requests',
           metadata: { employeeChangeRequestId: id },
         },
         tx,
@@ -369,13 +551,14 @@ export async function reviewEmployeeChangeRequest(
     }
     return (await findRequest(id, auth.organizationId, tx)) as ChangeRequestRow
   })
+  await discardFile(decision === 'APPROVED' ? replacedPhoto : photoKey(request))
 
   return (await presentAll([reviewed], auth))[0]
 }
 
 /** The requester withdraws a request that is still open. */
 export async function cancelEmployeeChangeRequest(auth: AuthContext, id: string, context: AuditContext) {
-  return withTransaction(async (tx) => {
+  const { data, file } = await withTransaction(async (tx) => {
     const request = await findRequest(id, auth.organizationId, tx)
     if (!request) throw ApiError.notFound('Change request')
     if (request.requested_by !== auth.userId) throw ApiError.forbidden('Only the person who asked can withdraw this request')
@@ -387,6 +570,43 @@ export async function cancelEmployeeChangeRequest(auth: AuthContext, id: string,
       tx,
     )
     const row = (await findRequest(id, auth.organizationId, tx)) as ChangeRequestRow
-    return (await presentAll([row], auth))[0]
+    return { data: (await presentAll([row], auth))[0], file: photoKey(request) }
   })
+  await discardFile(file)
+  return data
+}
+
+/** An address or contact as stored, in the shape the save takes it. */
+export function currentAddressValues(row: {
+  address_line1: string
+  address_line2: string | null
+  city: string
+  state: string
+  country: string
+  pincode: string
+}): SectionValues {
+  return {
+    addressLine1: row.address_line1,
+    addressLine2: row.address_line2,
+    city: row.city,
+    state: row.state,
+    country: row.country,
+    pincode: row.pincode,
+  }
+}
+
+export function currentContactValues(row: {
+  name: string
+  relationship: string
+  phone: string
+  alternate_phone: string | null
+  address: string | null
+}): SectionValues {
+  return {
+    name: row.name,
+    relationship: row.relationship,
+    phone: row.phone,
+    alternatePhone: row.alternate_phone,
+    address: row.address,
+  }
 }

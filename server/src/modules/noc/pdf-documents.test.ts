@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { amountInWords, buildPdf, drawLetterhead, longDate, money, shortDate, type Letterhead } from '../../utils/pdf.js'
 import { renderPayslipPdf, type PayslipPdfData } from '../payslips/payslip-pdf.js'
 import { cleanPurpose } from './noc.service.js'
-import { renderNocPdf, type NocData } from './noc-pdf.js'
+import { renderExperienceCertificatePdf, renderNocPdf, serviceLength, type NocData } from './noc-pdf.js'
 
 /** Page objects in the file; the dictionaries are written uncompressed. */
 const pageCount = (pdf: Buffer): number => (pdf.toString('latin1').match(/\/Type \/Page\b/g) ?? []).length
@@ -102,6 +102,12 @@ describe('renderNocPdf', () => {
     const pdf = await renderNocPdf(base)
     expect(pdf.subarray(0, 5).toString()).toBe('%PDF-')
     expect(pageCount(pdf)).toBe(1)
+  })
+
+  it('fits an experience certificate on one page, serving or left', async () => {
+    expect(pageCount(await renderExperienceCertificatePdf(base))).toBe(1)
+    const left = { ...base, isCurrent: false, exitDate: '2025-03-31', designation: null, department: null }
+    expect(pageCount(await renderExperienceCertificatePdf(left))).toBe(1)
   })
 
   it('handles an employee who has left, no purpose and missing details', async () => {
@@ -205,5 +211,13 @@ describe('renderPayslipPdf', () => {
     ]
     const pdf = await renderPayslipPdf(data)
     expect(pageCount(pdf)).toBe(1)
+  })
+})
+
+describe('serviceLength', () => {
+  it('counts completed years and months, the last day included', () => {
+    expect(serviceLength('2020-01-01', '2021-12-31')).toBe('2 years')
+    expect(serviceLength('2020-01-15', '2021-02-14')).toBe('1 year 1 month')
+    expect(serviceLength('2020-01-15', '2020-02-10')).toBe('Less than a month')
   })
 })

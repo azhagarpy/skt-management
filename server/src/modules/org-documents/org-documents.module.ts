@@ -8,7 +8,7 @@ import { uploadSingleDocument } from '../../middleware/upload.js'
 import { asyncHandler } from '../../utils/async-handler.js'
 import { sendCreated, sendNoContent, sendSuccess } from '../../utils/http.js'
 import { ApiError } from '../../utils/api-error.js'
-import { buildOrganizationDocumentKey, sanitiseFilename, sha256, sniffContentType } from '../../utils/files.js'
+import { attachmentDisposition, buildOrganizationDocumentKey, sanitiseFilename, sha256, sniffContentType } from '../../utils/files.js'
 import { logger } from '../../utils/logger.js'
 import { auditContextFrom, recordAudit } from '../audit/audit.service.js'
 import { PERMISSIONS } from '../auth/permissions.js'
@@ -177,7 +177,7 @@ orgDocumentRouter.get(
 
     res.setHeader('Content-Type', row.mime_type)
     res.setHeader('Content-Length', String(buffer.length))
-    res.setHeader('Content-Disposition', `attachment; filename="${sanitiseFilename(row.original_filename)}"`)
+    res.setHeader('Content-Disposition', attachmentDisposition(row.original_filename))
     res.setHeader('Cache-Control', 'private, no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.send(buffer)

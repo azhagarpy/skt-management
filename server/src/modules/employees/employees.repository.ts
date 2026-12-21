@@ -135,8 +135,8 @@ function buildFilters(scope: ScopeClause, filters: EmployeeListQuery): { clause:
   }
   if (filters.departmentId?.length) conditions.push(`e.department_id = ANY($${push(filters.departmentId)}::uuid[])`)
   if (filters.designationId?.length) conditions.push(`e.designation_id = ANY($${push(filters.designationId)}::uuid[])`)
+  if (filters.locationId?.length) conditions.push(`e.location_id = ANY($${push(filters.locationId)}::uuid[])`)
   if (filters.employeeTypeId?.length) conditions.push(`e.employee_type_id = ANY($${push(filters.employeeTypeId)}::uuid[])`)
-  if (filters.locationId) conditions.push(`e.location_id = $${push(filters.locationId)}`)
   if (filters.supervisorId) conditions.push(`e.supervisor_id = $${push(filters.supervisorId)}`)
   if (filters.employmentStatus) conditions.push(`e.employment_status = $${push(filters.employmentStatus)}`)
   if (filters.employmentType) conditions.push(`e.employment_type = $${push(filters.employmentType)}`)
@@ -469,6 +469,8 @@ export interface CompletionRow {
   pf_status: string | null
   has_esi: boolean
   esi_status: string | null
+  has_relieving_letter: boolean
+  relieving_letter_status: string | null
 }
 
 const COMPLETION_SELECT = `
@@ -487,13 +489,20 @@ const COMPLETION_SELECT = `
          (pf.id IS NOT NULL) AS has_pf,
          pf.verification_status::text AS pf_status,
          (esi.id IS NOT NULL) AS has_esi,
-         esi.verification_status::text AS esi_status
+         esi.verification_status::text AS esi_status,
+         (letter.id IS NOT NULL) AS has_relieving_letter,
+         letter.verification_status::text AS relieving_letter_status
     FROM employees e
     LEFT JOIN employee_pan_details     pan     ON pan.employee_id = e.id
     LEFT JOIN employee_aadhaar_details aadhaar ON aadhaar.employee_id = e.id
     LEFT JOIN employee_bank_accounts   bank    ON bank.employee_id = e.id AND bank.is_primary
     LEFT JOIN employee_pf_details      pf      ON pf.employee_id = e.id
     LEFT JOIN employee_esi_details     esi     ON esi.employee_id = e.id
+    LEFT JOIN LATERAL (
+      SELECT doc.id, doc.verification_status FROM employee_documents doc
+       WHERE doc.employee_id = e.id AND doc.category = 'RELIEVING_LETTER'
+       ORDER BY doc.created_at DESC LIMIT 1
+    ) letter ON TRUE
 `
 
 export async function findCompletion(employeeId: string, db: Queryable = pool): Promise<CompletionRow | null> {
@@ -514,7 +523,8 @@ export async function countIncompleteProfiles(organizationId: string, db: Querya
     db,
     `SELECT count(*)::text AS count
        FROM (${COMPLETION_SELECT} WHERE e.organization_id = $1 AND e.employment_status = 'ACTIVE') c
-      WHERE NOT (c.has_personal AND c.has_pan AND c.has_aadhaar AND c.has_bank AND c.has_pf AND c.has_esi)`,
+      WHERE NOT (c.has_personal AND c.has_pan AND c.has_aadhaar AND c.has_bank AND c.has_pf AND c.has_esi
+                 AND c.has_relieving_letter)`,
     [organizationId],
   )
   return Number(row?.count ?? 0)

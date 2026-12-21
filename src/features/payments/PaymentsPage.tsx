@@ -20,7 +20,7 @@ import {
   StatusBadge,
 } from '../../components/ui'
 import { DataTable, type Column } from '../../components/tables/DataTable'
-import { DepartmentMultiSelector, SectionMultiSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
+import { DepartmentMultiSelector, LocationMultiSelector, SectionMultiSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
 import type { PayrollItem, PayrollItemTotals, PayrollRun } from '../../types/api'
 
 /**
@@ -43,6 +43,7 @@ export default function PaymentsPage() {
   const [search, setSearch] = useState('')
   const [departmentIds, setDepartmentIds] = useState<string[]>([])
   const [sectionIds, setSectionIds] = useState<string[]>([])
+  const [locationIds, setLocationIds] = useState<string[]>([])
   const [supplyTypeIds, setSupplyTypeIds] = useState<string[]>([])
   const [paymentStatus, setPaymentStatus] = useState('')
   // Selected items and what each still owes, so the total covers items on every page.
@@ -67,6 +68,7 @@ export default function PaymentsPage() {
     search: search || undefined,
     departmentId: idsParam(departmentIds),
     designationId: idsParam(sectionIds),
+    locationId: idsParam(locationIds),
     employeeTypeId: idsParam(supplyTypeIds),
     paymentStatus: paymentStatus || undefined,
   }
@@ -113,7 +115,7 @@ export default function PaymentsPage() {
   const meta = itemsQuery.data?.meta
 
   // With any filter on, the totals are those of the employees the filters match.
-  const filtered = Boolean(search.trim() || departmentIds.length || sectionIds.length || supplyTypeIds.length || paymentStatus)
+  const filtered = Boolean(search.trim() || departmentIds.length || sectionIds.length || locationIds.length || supplyTypeIds.length || paymentStatus)
   const listTotals = meta?.totals as PayrollItemTotals | undefined
 
   const toggle = (item: PayrollItem): void => {
@@ -276,6 +278,9 @@ export default function PaymentsPage() {
               </Field>
               <Field label="Section" htmlFor="payment-section">
                 <SectionMultiSelector departmentIds={departmentIds} id="payment-section" value={sectionIds} onChange={setSectionIds} />
+              </Field>
+              <Field label="Location" htmlFor="payment-location">
+                <LocationMultiSelector departmentIds={departmentIds} sectionIds={sectionIds} id="payment-location" value={locationIds} onChange={setLocationIds} />
               </Field>
               <Field label="Supply type" htmlFor="payment-supply-type">
                 <SupplyTypeMultiSelector id="payment-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />

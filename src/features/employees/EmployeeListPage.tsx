@@ -8,7 +8,7 @@ import { useAuth } from '../../app/providers/AuthProvider'
 import { Avatar, Badge, Button, Card, Field, Modal, PageHeader, Pagination, ProgressBar, SearchInput, Select, StatusBadge, Tabs } from '../../components/ui'
 import { useToast } from '../../app/providers/ToastProvider'
 import { DataTable, type Column } from '../../components/tables/DataTable'
-import { DepartmentMultiSelector, SectionMultiSelector, SupervisorSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
+import { DepartmentMultiSelector, LocationMultiSelector, SectionMultiSelector, SupervisorSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
 import type { EmployeeSummary } from '../../types/api'
 import { EmployeeChangeRequestsPanel } from './EmployeeChangeRequests'
 
@@ -84,6 +84,7 @@ export default function EmployeeListPage() {
   const [search, setSearch] = useState('')
   const [departmentIds, setDepartmentIds] = useState<string[]>([])
   const [sectionIds, setSectionIds] = useState<string[]>([])
+  const [locationIds, setLocationIds] = useState<string[]>([])
   const [supplyTypeIds, setSupplyTypeIds] = useState<string[]>([])
   const [supervisorId, setSupervisorId] = useState('')
   const [employmentStatus, setEmploymentStatus] = useState('ACTIVE')
@@ -96,6 +97,7 @@ export default function EmployeeListPage() {
     search: search || undefined,
     departmentId: idsParam(departmentIds),
     designationId: idsParam(sectionIds),
+    locationId: idsParam(locationIds),
     employeeTypeId: idsParam(supplyTypeIds),
     supervisorId: supervisorId || undefined,
     employmentStatus: employmentStatus || undefined,
@@ -193,14 +195,19 @@ export default function EmployeeListPage() {
   ]
 
   const handleExport = async (): Promise<void> => {
-    await download('/reports/employee-master/export', 'employee-master.csv', {
-      format: 'csv',
-      departmentId: idsParam(departmentIds),
-      designationId: idsParam(sectionIds),
-      employeeTypeId: idsParam(supplyTypeIds),
-      supervisorId: supervisorId || undefined,
-      employmentStatus: employmentStatus || undefined,
-    })
+    try {
+      await download('/reports/employee-master/export', 'employee-master.xlsx', {
+        format: 'xlsx',
+        departmentId: idsParam(departmentIds),
+        designationId: idsParam(sectionIds),
+        locationId: idsParam(locationIds),
+        employeeTypeId: idsParam(supplyTypeIds),
+        supervisorId: supervisorId || undefined,
+        employmentStatus: employmentStatus || undefined,
+      })
+    } catch (exportError) {
+      toast.error('Export failed', exportError instanceof Error ? exportError.message : undefined)
+    }
   }
 
   return (
@@ -212,7 +219,7 @@ export default function EmployeeListPage() {
           <>
             {can('report.export') ? (
               <Button variant="secondary" icon={<Download size={15} />} onClick={handleExport}>
-                Export
+                Employee master (Excel)
               </Button>
             ) : null}
             {can('employee.create') ? (
@@ -256,6 +263,9 @@ export default function EmployeeListPage() {
           </Field>
           <Field label="Section" htmlFor="filter-section">
             <SectionMultiSelector departmentIds={departmentIds} id="filter-section" value={sectionIds} onChange={resetToFirstPage(setSectionIds)} />
+          </Field>
+          <Field label="Location" htmlFor="filter-location">
+            <LocationMultiSelector departmentIds={departmentIds} sectionIds={sectionIds} id="filter-location" value={locationIds} onChange={resetToFirstPage(setLocationIds)} />
           </Field>
           <Field label="Supply type" htmlFor="filter-supply-type">
             <SupplyTypeMultiSelector id="filter-supply-type" value={supplyTypeIds} onChange={resetToFirstPage(setSupplyTypeIds)} />
@@ -392,6 +402,7 @@ export default function EmployeeListPage() {
 
             <p className="subtle" style={{ margin: 0, fontSize: '0.85rem' }}>
               Upload the Employee Master export from Reports. Departments, sections and supply types must already exist.
+              Each new employee gets a login: their employee ID followed by @sktransport.io.
             </p>
           </div>
         ) : null}

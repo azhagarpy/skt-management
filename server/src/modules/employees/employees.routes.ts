@@ -75,12 +75,13 @@ employeeRouter.post(
   controller.commitEmployeeImport,
 )
 /**
- * Change requests: a supervisor or manager asks for a detail that already has
- * a value to be changed; an administrator (employee.update) approves or rejects.
+ * Change requests: an employee, supervisor or manager asks for a detail that
+ * already has a value to be changed; an administrator (employee.update)
+ * approves or rejects. The service narrows the list to whom the caller may see.
  */
 employeeRouter.get(
   '/change-requests',
-  canUpdateEmployees,
+  canEditDetails,
   validate({ query: employeeChangeRequestListQuerySchema }),
   asyncHandler(async (req, res) => {
     const auth = requireAuth(req)
@@ -110,9 +111,22 @@ for (const [action, decision] of [
     }),
   )
 }
+employeeRouter.get(
+  '/change-requests/:id/photo',
+  canEditDetails,
+  validate({ params: z.object({ id: z.string().uuid() }) }),
+  asyncHandler(async (req, res) => {
+    const photo = await changeRequests.readRequestedPhoto(requireAuth(req), req.params.id as string)
+    res.setHeader('Content-Type', photo.mimeType)
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Content-Disposition', 'inline')
+    res.send(photo.buffer)
+  }),
+)
 employeeRouter.post(
   '/change-requests/:id/cancel',
-  canUpdateEmployees,
+  canEditDetails,
   validate({ params: z.object({ id: z.string().uuid() }) }),
   asyncHandler(async (req, res) => {
     const auth = requireAuth(req)

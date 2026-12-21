@@ -5,6 +5,7 @@ import { withTransaction } from '../../database/tx.js'
 import { pool, queryOne, queryRows, type Queryable } from '../../database/pool.js'
 import { recordAudit, diffValues, type AuditContext } from '../audit/audit.service.js'
 import { hashPassword } from '../auth/password.service.js'
+import { generatedUsername, initialPassword } from './employee-login.js'
 import { PERMISSIONS } from '../auth/permissions.js'
 import { exitPayrollMonth, withdrawExitTax } from '../tax/tax-on-exit.js'
 import { nextEmployeeCode } from './employee-code.js'
@@ -21,10 +22,17 @@ import {
   type EmployeeScope,
 } from './employee-access.js'
 import {
+  changesDirectly,
   createEmployeeChangeRequest,
+  currentAddressValues,
+  currentContactValues,
+  routeSectionChange,
   splitTeamUpdate,
   type EmployeeChangeRequestSummary,
+  type PhotoChange,
+  type RequestedChanges,
 } from './employee-change-requests.js'
+import { addressSection, classifySection, type SectionKey, type SectionValues } from './employee-sections.js'
 import type {
   AddressInput,
   CreateEmployeeInput,
@@ -34,9 +42,6 @@ import type {
   UpdateEmployeeInput,
   UpdateOwnProfileInput,
 } from './employees.validation.js'
-
-/** Initial password for employee logins created without an explicit one. */
-const DEFAULT_EMPLOYEE_PASSWORD = 'SKT@123'
 
 // ---------------------------------------------------------------------------
 // Profile completion (plan sections 12 and 45)
@@ -49,6 +54,7 @@ export const REQUIRED_PROFILE_SECTIONS = [
   'BANK_DETAILS',
   'PF_DETAILS',
   'ESI_DETAILS',
+  'RELIEVING_LETTER',
 ] as const
 
 export type ProfileSection = (typeof REQUIRED_PROFILE_SECTIONS)[number]
@@ -73,6 +79,7 @@ const SECTION_LABELS: Record<ProfileSection, string> = {
   BANK_DETAILS: 'Bank Details',
   PF_DETAILS: 'PF Details',
   ESI_DETAILS: 'ESI Details',
+  RELIEVING_LETTER: 'Relieving Letter',
 }
 
 type VerificationStatus = 'PENDING' | 'VERIFIED' | 'REJECTED' | null
@@ -114,6 +121,12 @@ export function buildCompletion(row: repository.CompletionRow): ProfileCompletio
       label: SECTION_LABELS.ESI_DETAILS,
       complete: row.has_esi,
       verificationStatus: asStatus(row.esi_status),
+    },
+    {
+      section: 'RELIEVING_LETTER',
+      label: SECTION_LABELS.RELIEVING_LETTER,
+      complete: row.has_relieving_letter,
+      verificationStatus: asStatus(row.relieving_letter_status),
     },
   ]
 
@@ -355,6 +368,17 @@ export async function uploadEmployeePhoto(
   const key = buildStorageKey({ organizationId: auth.organizationId, employeeId, category: 'photo', contentType })
   await storage.put(key, file.buffer, contentType)
 
+  // The first photo is saved; replacing one needs an administrator.
+  if (existing.photo_path && !changesDirectly(auth)) {
+    try {
+      const changeRequest = await requestPhotoChange(auth, existing, { storageKey: key, contentType }, context)
+      return { ...presentPhoto(existing), changeRequest }
+    } catch (error) {
+      await storage.delete(key).catch(() => undefined)
+      throw error
+    }
+  }
+
   const updated = await repository.updateEmployee(employeeId, auth.organizationId, {
     photo_path: key,
     photo_mime_type: contentType,
@@ -378,17 +402,35 @@ export async function uploadEmployeePhoto(
     newValues: { mimeType: contentType, bytes: file.buffer.length },
   })
 
+  return { ...presentPhoto(updated), changeRequest: null as EmployeeChangeRequestSummary | null }
+}
+
+function presentPhoto(row: repository.EmployeeRow) {
   return {
-    id: updated.id,
-    hasPhoto: true,
-    photoUpdatedAt: updated.photo_updated_at ? updated.photo_updated_at.toISOString() : null,
+    id: row.id,
+    hasPhoto: row.photo_path !== null,
+    photoUpdatedAt: row.photo_updated_at ? row.photo_updated_at.toISOString() : null,
   }
 }
 
-export async function removeEmployeePhoto(auth: AuthContext, employeeId: string, context: AuditContext) {
+function requestPhotoChange(
+  auth: AuthContext,
+  existing: repository.EmployeeRow,
+  photo: PhotoChange,
+  context: AuditContext,
+): Promise<EmployeeChangeRequestSummary> {
+  return withTransaction((tx) => createEmployeeChangeRequest(auth, existing, { photo }, null, context, tx))
+}
+
+export async function removeEmployeePhoto(
+  auth: AuthContext,
+  employeeId: string,
+  context: AuditContext,
+): Promise<EmployeeChangeRequestSummary | null> {
   const existing = await repository.findEmployeeById(employeeId, auth.organizationId)
   if (!existing) throw ApiError.notFound('Employee')
   if (!existing.photo_path) throw ApiError.notFound('Photo')
+  if (!changesDirectly(auth)) return requestPhotoChange(auth, existing, { remove: true }, context)
 
   await repository.updateEmployee(employeeId, auth.organizationId, {
     photo_path: null,
@@ -407,6 +449,7 @@ export async function removeEmployeePhoto(auth: AuthContext, employeeId: string,
     entityType: 'employee',
     entityId: employeeId,
   })
+  return null
 }
 
 // ---------------------------------------------------------------------------
@@ -512,6 +555,47 @@ async function assertSupervisorOnTeam(auth: AuthContext, supervisorId: string, d
   }
 }
 
+/**
+ * The login every new employee gets, under the username generated from their
+ * employee ID. The password must be changed at the first sign-in.
+ */
+export async function createEmployeeLogin(
+  login: { organizationId: string; employeeCode: string; fullName: string; phone: string | null; role: string; password: string },
+  tx: Queryable,
+): Promise<string> {
+  const username = generatedUsername(login.employeeCode)
+  const passwordHash = await hashPassword(login.password)
+  const existing = await queryOne<{ id: string; reusable: boolean }>(
+    tx,
+    `SELECT u.id, u.organization_id = $2 AND u.role = 'EMPLOYEE'
+              AND NOT EXISTS (SELECT 1 FROM employees e WHERE e.user_id = u.id) AS reusable
+       FROM users u WHERE lower(u.email) = lower($1)`,
+    [username, login.organizationId],
+  )
+  if (existing && !existing.reusable) throw ApiError.conflict(`A login named ${username} already exists. Use another employee ID.`)
+  if (existing) {
+    // Left behind by a deleted employee with the same ID: started afresh for the new one.
+    await tx.query(
+      `UPDATE users
+          SET password_hash = $2, role = $3, full_name = $4, phone = $5, status = 'ACTIVE', must_change_password = TRUE,
+              password_changed_at = now(), failed_login_attempts = 0, locked_until = NULL, app_pin_hash = NULL
+        WHERE id = $1`,
+      [existing.id, passwordHash, login.role, login.fullName, login.phone],
+    )
+    await tx.query('UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [existing.id])
+    return existing.id
+  }
+
+  const created = await queryOne<{ id: string }>(
+    tx,
+    `INSERT INTO users (organization_id, email, password_hash, role, full_name, phone, must_change_password)
+     VALUES ($1, $2, $3, $4, $5, $6, TRUE)
+     RETURNING id`,
+    [login.organizationId, username, passwordHash, login.role, login.fullName, login.phone],
+  )
+  return (created as { id: string }).id
+}
+
 export async function createEmployee(auth: AuthContext, input: CreateEmployeeInput, context: AuditContext) {
   const scope = resolveScope(auth, { all: PERMISSIONS.EMPLOYEE_CREATE, team: PERMISSIONS.EMPLOYEE_CREATE_TEAM })
   if (scope === 'TEAM') {
@@ -544,35 +628,17 @@ export async function createEmployee(auth: AuthContext, input: CreateEmployeeInp
     const duplicate = await repository.findEmployeeByCode(input.employeeCode, auth.organizationId, tx)
     if (duplicate) throw ApiError.conflict('An employee with this code already exists')
 
-    let userId: string | null = null
-    if (input.createUserAccount) {
-      const email = input.userEmail ?? input.workEmail ?? input.personalEmail
-      if (!email) throw ApiError.badRequest('An email address is required to create a login')
-
-      const existingUser = await queryOne<{ id: string }>(tx, 'SELECT id FROM users WHERE lower(email) = lower($1)', [
-        email,
-      ])
-      if (existingUser) throw ApiError.conflict('An account with this email already exists')
-
-      // A temporary password may be supplied; otherwise every employee login
-      // starts with the shared default and must_change_password forces a change.
-      const temporary = input.temporaryPassword ?? DEFAULT_EMPLOYEE_PASSWORD
-      const created = await queryOne<{ id: string }>(
-        tx,
-        `INSERT INTO users (organization_id, email, password_hash, role, full_name, phone, must_change_password)
-         VALUES ($1, $2, $3, $4, $5, $6, TRUE)
-         RETURNING id`,
-        [
-          auth.organizationId,
-          email,
-          await hashPassword(temporary),
-          input.userRole,
-          [input.firstName, input.lastName].filter(Boolean).join(' '),
-          input.mobileNumber ?? null,
-        ],
-      )
-      userId = created?.id ?? null
-    }
+    const userId = await createEmployeeLogin(
+      {
+        organizationId: auth.organizationId,
+        employeeCode: input.employeeCode,
+        fullName: [input.firstName, input.lastName].filter(Boolean).join(' '),
+        phone: input.mobileNumber ?? null,
+        role: input.userRole,
+        password: input.temporaryPassword ?? initialPassword(input.employeeCode, input.dateOfBirth),
+      },
+      tx,
+    )
 
     const employee = await repository.insertEmployee(
       {
@@ -671,7 +737,7 @@ export async function createEmployee(auth: AuthContext, input: CreateEmployeeInp
         action: 'EMPLOYEE_CREATED',
         entityType: 'employee',
         entityId: employee.id,
-        newValues: { employeeCode: employee.employee_code, name: fullName(employee), userCreated: Boolean(userId) },
+        newValues: { employeeCode: employee.employee_code, name: fullName(employee), username: generatedUsername(input.employeeCode) },
       },
       tx,
     )
@@ -885,7 +951,10 @@ export async function updateEmployee(
   })
 }
 
-/** The self-service update path: a strictly narrower field set. */
+/**
+ * The self-service update path: a strictly narrower field set. What is still
+ * empty is saved; a change to a filled detail is sent to an administrator.
+ */
 export async function updateOwnProfile(
   auth: AuthContext,
   employeeId: string,
@@ -896,46 +965,55 @@ export async function updateOwnProfile(
     const existing = await repository.findEmployeeById(employeeId, auth.organizationId, tx)
     if (!existing) throw ApiError.notFound('Employee')
 
+    const { address, emergencyContact, ...plain } = input
+    const requested: RequestedChanges = {}
+    const sectionsBefore: Partial<Record<SectionKey, SectionValues | null>> = {}
+    let fields: UpdateEmployeeInput = plain
+    if (!changesDirectly(auth)) {
+      const split = splitTeamUpdate(existing, plain)
+      fields = split.direct
+      Object.assign(requested, split.requested)
+    }
+
     const updates = {
-      personal_email: input.personalEmail,
-      mobile_number: input.mobileNumber,
-      alternate_number: input.alternateNumber,
-      marital_status: input.maritalStatus,
-      blood_group: input.bloodGroup,
+      personal_email: fields.personalEmail,
+      mobile_number: fields.mobileNumber,
+      alternate_number: fields.alternateNumber,
+      gender: fields.gender,
+      date_of_birth: fields.dateOfBirth,
+      parent_name: fields.parentName,
+      marital_status: fields.maritalStatus,
+      blood_group: fields.bloodGroup,
       updated_by: auth.userId,
     }
 
     await repository.updateEmployee(employeeId, auth.organizationId, updates, tx)
 
-    if (input.address) {
-      await repository.upsertAddress(
-        employeeId,
-        {
-          address_type: input.address.addressType,
-          address_line1: input.address.addressLine1,
-          address_line2: input.address.addressLine2 ?? null,
-          city: input.address.city,
-          state: input.address.state,
-          country: input.address.country,
-          pincode: input.address.pincode,
-        },
-        tx,
-      )
+    if (address) {
+      const section = addressSection(address.addressType)
+      const current = await findAddressValues(employeeId, address.addressType, tx)
+      const kind = changesDirectly(auth) ? 'FILLS_EMPTY' : classifySection(section, current, address)
+      if (kind === 'FILLS_EMPTY') await writeAddress(employeeId, address, context, tx)
+      if (kind === 'CHANGES_FILLED') {
+        requested[section] = address
+        sectionsBefore[section] = current
+      }
     }
 
-    if (input.emergencyContact) {
-      await repository.replacePrimaryEmergencyContact(
-        employeeId,
-        {
-          name: input.emergencyContact.name,
-          relationship: input.emergencyContact.relationship,
-          phone: input.emergencyContact.phone,
-          alternate_phone: input.emergencyContact.alternatePhone ?? null,
-          address: input.emergencyContact.address ?? null,
-        },
-        tx,
-      )
+    if (emergencyContact) {
+      const current = await findContactValues(employeeId, tx)
+      const kind = changesDirectly(auth) ? 'FILLS_EMPTY' : classifySection('emergencyContact', current, emergencyContact)
+      if (kind === 'FILLS_EMPTY') await writeEmergencyContact(employeeId, emergencyContact, context, tx)
+      if (kind === 'CHANGES_FILLED') {
+        requested.emergencyContact = emergencyContact
+        sectionsBefore.emergencyContact = current
+      }
     }
+
+    const changeRequest =
+      Object.keys(requested).length > 0
+        ? await createEmployeeChangeRequest(auth, existing, requested, null, context, tx, sectionsBefore)
+        : null
 
     const diff = diffValues(existing as unknown as Record<string, unknown>, updates as Record<string, unknown>)
     await recordAudit(
@@ -957,8 +1035,18 @@ export async function updateOwnProfile(
       getProfileCompletion(employeeId, tx),
     ])
     if (!row) throw ApiError.notFound('Employee')
-    return presentEmployeeDetail(row, { addresses, emergencyContacts, completion })
+    return { ...presentEmployeeDetail(row, { addresses, emergencyContacts, completion }), changeRequest }
   })
+}
+
+async function findAddressValues(employeeId: string, addressType: string, db: Queryable): Promise<SectionValues | null> {
+  const row = (await repository.listAddresses(employeeId, db)).find((entry) => entry.address_type === addressType)
+  return row ? currentAddressValues(row) : null
+}
+
+async function findContactValues(employeeId: string, db: Queryable): Promise<SectionValues | null> {
+  const row = (await repository.listEmergencyContacts(employeeId, db)).find((entry) => entry.is_primary)
+  return row ? currentContactValues(row) : null
 }
 
 export async function deleteEmployee(auth: AuthContext, employeeId: string, context: AuditContext) {
@@ -993,30 +1081,76 @@ export async function deleteEmployee(auth: AuthContext, employeeId: string, cont
   })
 }
 
+/** Saves an address without asking who may; the callers decide that. */
+export async function writeAddress(employeeId: string, input: AddressInput, context: AuditContext, db: Queryable = pool) {
+  const row = await repository.upsertAddress(
+    employeeId,
+    {
+      address_type: input.addressType,
+      address_line1: input.addressLine1,
+      address_line2: input.addressLine2 ?? null,
+      city: input.city,
+      state: input.state,
+      country: input.country,
+      pincode: input.pincode,
+    },
+    db,
+  )
+
+  await recordAudit(
+    {
+      ...context,
+      action: 'EMPLOYEE_UPDATED',
+      entityType: 'employee_address',
+      entityId: row.id,
+      newValues: { employeeId, addressType: input.addressType },
+    },
+    db,
+  )
+  return row
+}
+
 export async function upsertAddress(
   auth: AuthContext,
   employeeId: string,
   input: AddressInput,
   context: AuditContext,
+): Promise<EmployeeChangeRequestSummary | null> {
+  const current = await findAddressValues(employeeId, input.addressType, pool)
+  const route = await routeSectionChange(auth, employeeId, addressSection(input.addressType), current, input, context)
+  if (route === 'WRITE') await writeAddress(employeeId, input, context)
+  return typeof route === 'object' ? route : null
+}
+
+/** Saves the emergency contact without asking who may; the callers decide that. */
+export async function writeEmergencyContact(
+  employeeId: string,
+  input: EmergencyContactInput,
+  context: AuditContext,
+  db: Queryable = pool,
 ) {
-  const row = await repository.upsertAddress(employeeId, {
-    address_type: input.addressType,
-    address_line1: input.addressLine1,
-    address_line2: input.addressLine2 ?? null,
-    city: input.city,
-    state: input.state,
-    country: input.country,
-    pincode: input.pincode,
-  })
+  const row = await repository.replacePrimaryEmergencyContact(
+    employeeId,
+    {
+      name: input.name,
+      relationship: input.relationship,
+      phone: input.phone,
+      alternate_phone: input.alternatePhone ?? null,
+      address: input.address ?? null,
+    },
+    db,
+  )
 
-  await recordAudit({
-    ...context,
-    action: 'EMPLOYEE_UPDATED',
-    entityType: 'employee_address',
-    entityId: row.id,
-    newValues: { employeeId, addressType: input.addressType },
-  })
-
+  await recordAudit(
+    {
+      ...context,
+      action: 'EMPLOYEE_UPDATED',
+      entityType: 'employee_emergency_contact',
+      entityId: row.id,
+      newValues: { employeeId },
+    },
+    db,
+  )
   return row
 }
 
@@ -1025,24 +1159,11 @@ export async function upsertEmergencyContact(
   employeeId: string,
   input: EmergencyContactInput,
   context: AuditContext,
-) {
-  const row = await repository.replacePrimaryEmergencyContact(employeeId, {
-    name: input.name,
-    relationship: input.relationship,
-    phone: input.phone,
-    alternate_phone: input.alternatePhone ?? null,
-    address: input.address ?? null,
-  })
-
-  await recordAudit({
-    ...context,
-    action: 'EMPLOYEE_UPDATED',
-    entityType: 'employee_emergency_contact',
-    entityId: row.id,
-    newValues: { employeeId },
-  })
-
-  return row
+): Promise<EmployeeChangeRequestSummary | null> {
+  const current = await findContactValues(employeeId, pool)
+  const route = await routeSectionChange(auth, employeeId, 'emergencyContact', current, input, context)
+  if (route === 'WRITE') await writeEmergencyContact(employeeId, input, context)
+  return typeof route === 'object' ? route : null
 }
 
 export async function addJobHistory(

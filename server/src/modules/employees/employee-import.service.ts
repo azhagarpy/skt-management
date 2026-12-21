@@ -13,6 +13,8 @@ import { ApiError } from '../../utils/api-error.js'
 import { recordAudit, type AuditContext } from '../audit/audit.service.js'
 import type { AuthContext } from '../../types/express.js'
 import * as repository from './employees.repository.js'
+import { initialPassword } from './employee-login.js'
+import { createEmployeeLogin } from './employees.service.js'
 import {
   parseEmployeeSheet,
   parseSheetDate,
@@ -238,7 +240,19 @@ export async function commitImport(
     if (resolved.length === 0) throw ApiError.badRequest('There are no rows to import')
 
     for (const row of resolved) {
-      await repository.insertEmployee(row.values, tx)
+      // The sheet has no date of birth, so the first password is the employee ID.
+      const userId = await createEmployeeLogin(
+        {
+          organizationId: auth.organizationId,
+          employeeCode: row.employeeCode,
+          fullName: row.name.replace(/\s+/g, ' '),
+          phone: (row.values.mobile_number as string | null) ?? null,
+          role: 'EMPLOYEE',
+          password: initialPassword(row.employeeCode, null),
+        },
+        tx,
+      )
+      await repository.insertEmployee({ ...row.values, user_id: userId }, tx)
     }
 
     await recordAudit(

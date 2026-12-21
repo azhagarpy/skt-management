@@ -7,7 +7,7 @@ import { useAuth } from '../../app/providers/AuthProvider'
 import { useToast } from '../../app/providers/ToastProvider'
 import { Badge, Button, Card, ConfirmDialog, Field, Input, PageHeader, Select, Spinner, StatTile, Tabs } from '../../components/ui'
 import { DataTable, type Column } from '../../components/tables/DataTable'
-import { DepartmentMultiSelector, SectionMultiSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
+import { DepartmentMultiSelector, LocationMultiSelector, SectionMultiSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
 import { MonthRangeFields, type MonthRange } from '../../components/forms/MonthRange'
 
 /**
@@ -459,6 +459,7 @@ function ReportTab({ canManage, onDeducted }: { canManage: boolean; onDeducted: 
   const [period, setPeriod] = useState<MonthRange>(() => lastHalfYear(now))
   const [departmentIds, setDepartmentIds] = useState<string[]>([])
   const [sectionIds, setSectionIds] = useState<string[]>([])
+  const [locationIds, setLocationIds] = useState<string[]>([])
   const [supplyTypeIds, setSupplyTypeIds] = useState<string[]>([])
   const [exporting, setExporting] = useState(false)
   // The month the tax comes out of pay: by default the month after the period ends.
@@ -475,6 +476,7 @@ function ReportTab({ canManage, onDeducted }: { canManage: boolean; onDeducted: 
     ...period,
     departmentId: idsParam(departmentIds),
     designationId: idsParam(sectionIds),
+    locationId: idsParam(locationIds),
     employeeTypeId: idsParam(supplyTypeIds),
   }
 
@@ -587,6 +589,9 @@ function ReportTab({ canManage, onDeducted }: { canManage: boolean; onDeducted: 
             </Field>
             <Field label="Section" htmlFor="tax-section" hint="Leave on all to get a sheet for every department.">
               <SectionMultiSelector departmentIds={departmentIds} id="tax-section" value={sectionIds} onChange={setSectionIds} />
+            </Field>
+            <Field label="Location" htmlFor="tax-location">
+              <LocationMultiSelector departmentIds={departmentIds} sectionIds={sectionIds} id="tax-location" value={locationIds} onChange={setLocationIds} />
             </Field>
             <Field label="Supply type" htmlFor="tax-supply-type" hint="Leave on all to get a sheet for every department.">
               <SupplyTypeMultiSelector id="tax-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />

@@ -21,7 +21,7 @@ import {
   Textarea,
 } from '../../components/ui'
 import { DataTable, type Column } from '../../components/tables/DataTable'
-import { DepartmentMultiSelector, SectionMultiSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
+import { DepartmentMultiSelector, LocationMultiSelector, SectionMultiSelector, SupplyTypeMultiSelector, idsParam } from '../../components/forms/selectors'
 import { LeaveTypesTab } from './LeaveTypesTab'
 import type { LeaveRequest } from '../../types/api'
 
@@ -39,6 +39,7 @@ export default function LeavePage() {
   const [status, setStatus] = useState('PENDING')
   const [departmentIds, setDepartmentIds] = useState<string[]>([])
   const [sectionIds, setSectionIds] = useState<string[]>([])
+  const [locationIds, setLocationIds] = useState<string[]>([])
   const [supplyTypeIds, setSupplyTypeIds] = useState<string[]>([])
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
@@ -54,6 +55,7 @@ export default function LeavePage() {
     status: status || undefined,
     departmentId: idsParam(departmentIds),
     designationId: idsParam(sectionIds),
+    locationId: idsParam(locationIds),
     employeeTypeId: idsParam(supplyTypeIds),
     from: from || undefined,
     to: to || undefined,
@@ -223,6 +225,18 @@ export default function LeavePage() {
                   value={sectionIds}
                   onChange={(ids) => {
                     setSectionIds(ids)
+                    setPage(1)
+                  }}
+                />
+              </Field>
+              <Field label="Location" htmlFor="leave-location">
+                <LocationMultiSelector
+                  departmentIds={departmentIds}
+                  sectionIds={sectionIds}
+                  id="leave-location"
+                  value={locationIds}
+                  onChange={(ids) => {
+                    setLocationIds(ids)
                     setPage(1)
                   }}
                 />

@@ -34,6 +34,7 @@ export const statementQuerySchema = z
     minManDays: z.coerce.number().min(0).max(366).default(30),
     departmentId: idListParam.optional(),
     designationId: idListParam.optional(),
+    locationId: idListParam.optional(),
     employeeTypeId: idListParam.optional(),
   })
   .superRefine((value, ctx) => {
@@ -133,6 +134,10 @@ export async function buildStatement(
   if (query.designationId?.length) {
     params.push(query.designationId)
     conditions.push(`e.designation_id = ANY($${params.length}::uuid[])`)
+  }
+  if (query.locationId?.length) {
+    params.push(query.locationId)
+    conditions.push(`e.location_id = ANY($${params.length}::uuid[])`)
   }
   if (query.employeeTypeId?.length) {
     params.push(query.employeeTypeId)

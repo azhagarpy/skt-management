@@ -31,6 +31,11 @@ export interface ReportColumn {
    * Honoured for reports filled in by an enricher, whose rows are all loaded.
    */
   dropWhenEmpty?: boolean
+  /**
+   * An identity or account number. It is masked on screen always, and in an
+   * export unless the caller may view sensitive data.
+   */
+  sensitive?: 'AADHAAR' | 'PAN' | 'ACCOUNT'
 }
 
 export type FilterKey =
@@ -311,11 +316,12 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
   {
     key: 'employee-master',
     name: 'Employee Master',
-    description: 'Every employee with their employment details.',
+    description:
+      'Every detail held on each employee: employment, personal, contact, address, PF, ESI, identity and bank details. Aadhaar, PAN and account numbers are masked on screen, and are exported in full only by someone allowed to view them.',
     category: 'EMPLOYEE',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['departmentId', 'designationId', 'employeeTypeId', 'supervisorId', 'locationId', 'employmentStatus'],
+    filters: ['departmentId', 'designationId', 'locationId', 'employeeTypeId', 'supervisorId', 'employmentStatus'],
     columns: [
       ...EMPLOYEE_COLUMNS,
       { key: 'employee_type_name', label: 'Supply Type', format: 'text' },
@@ -327,12 +333,85 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
       { key: 'exit_date', label: 'Exit Date', format: 'date' },
       { key: 'work_email', label: 'Work Email', format: 'text' },
       { key: 'mobile_number', label: 'Mobile', format: 'text' },
+      { key: 'location_name', label: 'Location', format: 'text' },
+      { key: 'category_name', label: 'Category', format: 'text' },
+      { key: 'manager_name', label: 'Manager', format: 'text' },
+      { key: 'plant', label: 'Plant', format: 'text' },
+      { key: 'skill_category', label: 'Category of Skill', format: 'text' },
+      { key: 'duties', label: 'Nature of Duties', format: 'text' },
+      { key: 'confirmation_date', label: 'Confirmation Date', format: 'date' },
+      { key: 'notice_start_date', label: 'Notice Start Date', format: 'date' },
+      { key: 'exit_reason', label: 'Exit Reason', format: 'text' },
+      { key: 'gender', label: 'Gender', format: 'text' },
+      { key: 'date_of_birth', label: 'Date of Birth', format: 'date' },
+      { key: 'marital_status', label: 'Marital Status', format: 'text' },
+      { key: 'blood_group', label: 'Blood Group', format: 'text' },
+      { key: 'parent_name', label: "Father's / Mother's Name", format: 'text' },
+      { key: 'alternate_number', label: 'Alternate Number', format: 'text' },
+      { key: 'personal_email', label: 'Personal Email', format: 'text' },
+      { key: 'current_address', label: 'Current Address', format: 'text' },
+      { key: 'permanent_address', label: 'Permanent Address', format: 'text' },
+      { key: 'emergency_name', label: 'Emergency Contact', format: 'text' },
+      { key: 'emergency_relationship', label: 'Emergency Contact Relationship', format: 'text' },
+      { key: 'emergency_phone', label: 'Emergency Contact Phone', format: 'text' },
+      { key: 'aadhaar_number', label: 'Aadhaar Number', format: 'text', sensitive: 'AADHAAR' },
+      { key: 'aadhaar_name', label: 'Name on Aadhaar', format: 'text' },
+      { key: 'pan_number', label: 'PAN Number', format: 'text', sensitive: 'PAN' },
+      { key: 'pan_name', label: 'Name on PAN', format: 'text' },
+      { key: 'pf_applicable', label: 'PF Applicable', format: 'text' },
+      { key: 'uan_number', label: 'UAN', format: 'text' },
+      { key: 'pf_member_id', label: 'PF Member ID', format: 'text' },
+      { key: 'esi_applicable', label: 'ESI Applicable', format: 'text' },
+      { key: 'esi_number', label: 'ESI Number', format: 'text' },
+      { key: 'bank_name', label: 'Bank', format: 'text' },
+      { key: 'account_holder_name', label: 'Account Holder', format: 'text' },
+      { key: 'account_number', label: 'Account Number', format: 'text', sensitive: 'ACCOUNT' },
+      { key: 'ifsc_code', label: 'IFSC', format: 'text' },
+      { key: 'branch_name', label: 'Branch', format: 'text' },
+      { key: 'username', label: 'Login Username', format: 'text' },
     ],
     sql: `
       SELECT e.employee_code,
              trim(e.first_name || ' ' || coalesce(e.last_name, '')) AS employee_name,
              d.name AS department_name,
              g.name AS designation_name,
+             l.name AS location_name,
+             ec.name AS category_name,
+             CASE WHEN m.id IS NULL THEN NULL
+                  ELSE trim(m.first_name || ' ' || coalesce(m.last_name, '')) END AS manager_name,
+             e.plant::text AS plant,
+             e.skill_category::text AS skill_category,
+             e.duties,
+             e.confirmation_date,
+             e.notice_start_date,
+             e.exit_reason,
+             nullif(e.gender::text, 'UNDISCLOSED') AS gender,
+             e.date_of_birth,
+             nullif(e.marital_status::text, 'UNDISCLOSED') AS marital_status,
+             e.blood_group,
+             e.parent_name,
+             e.alternate_number,
+             e.personal_email,
+             concat_ws(', ', cur.address_line1, nullif(cur.address_line2, ''), cur.city, cur.state, cur.pincode) AS current_address,
+             concat_ws(', ', per.address_line1, nullif(per.address_line2, ''), per.city, per.state, per.pincode) AS permanent_address,
+             contact.name AS emergency_name,
+             contact.relationship AS emergency_relationship,
+             contact.phone AS emergency_phone,
+             aad.aadhaar_number,
+             aad.aadhaar_name,
+             pan.pan_number,
+             pan.pan_name,
+             CASE pf.pf_applicable WHEN TRUE THEN 'Yes' WHEN FALSE THEN 'No' END AS pf_applicable,
+             pf.uan_number,
+             pf.pf_member_id,
+             CASE esi.esi_applicable WHEN TRUE THEN 'Yes' WHEN FALSE THEN 'No' END AS esi_applicable,
+             esi.esi_number,
+             bank.bank_name,
+             bank.account_holder_name,
+             bank.account_number,
+             bank.ifsc_code,
+             bank.branch_name,
+             u.email AS username,
              t.name AS employee_type_name,
              CASE WHEN s.id IS NULL THEN NULL
                   ELSE trim(s.first_name || ' ' || coalesce(s.last_name, '')) END AS supervisor_name,
@@ -348,6 +427,24 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
         LEFT JOIN designations g ON g.id = e.designation_id
         LEFT JOIN employees    s ON s.id = e.supervisor_id
         LEFT JOIN employee_types t ON t.id = e.employee_type_id
+        LEFT JOIN locations    l ON l.id = e.location_id
+        LEFT JOIN employee_categories ec ON ec.id = e.category_id
+        LEFT JOIN employees    m ON m.id = e.manager_id
+        LEFT JOIN users        u ON u.id = e.user_id
+        LEFT JOIN employee_addresses cur ON cur.employee_id = e.id AND cur.address_type = 'CURRENT'
+        LEFT JOIN employee_addresses per ON per.employee_id = e.id AND per.address_type = 'PERMANENT'
+        LEFT JOIN LATERAL (
+          SELECT c.name, c.relationship, c.phone FROM employee_emergency_contacts c
+           WHERE c.employee_id = e.id ORDER BY c.is_primary DESC, c.name LIMIT 1
+        ) contact ON TRUE
+        LEFT JOIN employee_aadhaar_details aad ON aad.employee_id = e.id
+        LEFT JOIN employee_pan_details     pan ON pan.employee_id = e.id
+        LEFT JOIN employee_pf_details      pf  ON pf.employee_id = e.id
+        LEFT JOIN employee_esi_details     esi ON esi.employee_id = e.id
+        LEFT JOIN LATERAL (
+          SELECT b.* FROM employee_bank_accounts b
+           WHERE b.employee_id = e.id AND b.is_primary ORDER BY b.updated_at DESC LIMIT 1
+        ) bank ON TRUE
        WHERE {{scope}} {{filters}}
     `,
     orderBy: 'e.employee_code',
@@ -359,7 +456,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'EMPLOYEE',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['departmentId', 'designationId', 'employeeTypeId', 'supervisorId', 'employmentStatus'],
+    filters: ['departmentId', 'designationId', 'locationId', 'employeeTypeId', 'supervisorId', 'employmentStatus'],
     columns: [
       ...EMPLOYEE_COLUMNS,
       { key: 'pan_status', label: 'PAN', format: 'text' },
@@ -367,6 +464,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
       { key: 'bank_status', label: 'Bank', format: 'text' },
       { key: 'pf_status', label: 'PF', format: 'text' },
       { key: 'esi_status', label: 'ESI', format: 'text' },
+      { key: 'relieving_letter_status', label: 'Relieving Letter', format: 'text' },
       { key: 'completed_sections', label: 'Complete', format: 'number' },
     ],
     sql: `
@@ -379,8 +477,10 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
              coalesce(bank.verification_status::text, 'MISSING')    AS bank_status,
              coalesce(pf.verification_status::text, 'MISSING')      AS pf_status,
              coalesce(esi.verification_status::text, 'MISSING')     AS esi_status,
+             coalesce(letter.verification_status::text, 'MISSING')  AS relieving_letter_status,
              ((pan.id IS NOT NULL)::int + (aad.id IS NOT NULL)::int + (bank.id IS NOT NULL)::int
-              + (pf.id IS NOT NULL)::int + (esi.id IS NOT NULL)::int) AS completed_sections
+              + (pf.id IS NOT NULL)::int + (esi.id IS NOT NULL)::int
+              + (letter.verification_status IS NOT NULL)::int) AS completed_sections
         FROM employees e
         LEFT JOIN departments  d ON d.id = e.department_id
         LEFT JOIN designations g ON g.id = e.designation_id
@@ -389,6 +489,11 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
         LEFT JOIN employee_bank_accounts   bank ON bank.employee_id = e.id AND bank.is_primary
         LEFT JOIN employee_pf_details      pf   ON pf.employee_id = e.id
         LEFT JOIN employee_esi_details     esi  ON esi.employee_id = e.id
+        LEFT JOIN LATERAL (
+          SELECT doc.verification_status FROM employee_documents doc
+           WHERE doc.employee_id = e.id AND doc.category = 'RELIEVING_LETTER'
+           ORDER BY doc.created_at DESC LIMIT 1
+        ) letter ON TRUE
        WHERE {{scope}} {{filters}}
     `,
     orderBy: 'e.employee_code',
@@ -404,7 +509,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'ATTENDANCE',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['from', 'to', 'departmentId', 'designationId', 'employeeTypeId', 'supervisorId', 'employeeId', 'attendanceStatus'],
+    filters: ['from', 'to', 'departmentId', 'designationId', 'locationId', 'employeeTypeId', 'supervisorId', 'employeeId', 'attendanceStatus'],
     requiredFilters: ['from', 'to'],
     columns: [
       { key: 'attendance_date', label: 'Date', format: 'date' },
@@ -439,7 +544,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'ATTENDANCE',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'from', 'to', 'departmentId', 'designationId', 'employeeTypeId', 'supervisorId', 'employeeId'],
+    filters: ['year', 'month', 'from', 'to', 'departmentId', 'designationId', 'locationId', 'employeeTypeId', 'supervisorId', 'employeeId'],
     requiredOneOf: [
       ['year', 'month'],
       ['from', 'to'],
@@ -471,11 +576,11 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     key: 'holiday-report',
     name: 'Holiday Report',
     description:
-      'The holidays in a month or date range and everyone paid for them. Those who worked a holiday - a full day or a half day - get the day\'s wage and the extra pay for working it. Those who rested on it get the holiday pay as Extra Pay, without the components left out of holiday pay (Special Allowance), unless they lost it by being absent or on a half day on both sides of it.',
+      'The holidays in a month or date range and everyone paid for them. Those who worked a holiday - a full day or a half day - get the day\'s wage and the extra pay for working it. Those who rested on it get the holiday pay as Extra Pay, without the components left out of holiday pay (Special Allowance), unless they lost it by being absent or on a half day on both sides of it. Eligible Employee Count is how many employees were paid for that holiday; Ineligible Employee Count is how many were employed that day but were not paid for it - absent, on leave, on their weekly off, or having lost it. Both follow the filters chosen.',
     category: 'ATTENDANCE',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'fromMonth', 'toMonth', 'from', 'to', 'departmentId', 'designationId', 'employeeTypeId', 'employeeId'],
+    filters: ['year', 'month', 'fromMonth', 'toMonth', 'from', 'to', 'departmentId', 'designationId', 'locationId', 'employeeTypeId', 'employeeId'],
     requiredOneOf: [
       ['year', 'month'],
       ['fromMonth', 'toMonth'],
@@ -491,6 +596,9 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
       { key: 'holiday_wage', label: 'Holiday Wage', format: 'currency', total: true },
       { key: 'extra_pay', label: 'Extra Pay', format: 'currency', total: true },
       { key: 'total_amount', label: 'Total Amount', format: 'currency', total: true },
+      // The holiday's own figures, the same on each of its rows, so not totalled.
+      { key: 'eligible_count', label: 'Eligible Employee Count', format: 'number' },
+      { key: 'ineligible_count', label: 'Ineligible Employee Count', format: 'number' },
     ],
     // Only mandatory holidays count: an optional one leaves the day a working
     // day (calendar.service.ts). Holidays are matched by date, not by
@@ -498,9 +606,9 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     // holiday link. Two calendars listing the same date give one row, with
     // both names. A half day on a holiday is half of it worked, as payroll pays it.
     //
-    // A rested holiday - marked as one, or never marked - is a candidate here
-    // for everyone employed that day whom payroll pays (not INACTIVE).
-    // report-amounts.ts drops the ones payroll would not pay: lost to the
+    // Everyone employed that day whom payroll pays (not INACTIVE) is a candidate
+    // here, however the day is marked. report-amounts.ts drops, and counts as
+    // ineligible, the ones payroll would not pay: absent, on leave, lost to the
     // sandwich rule, or unmarked on a day their calendar does not keep a holiday.
     sql: `
       SELECT h.holiday_date,
@@ -528,8 +636,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
         LEFT JOIN designations g ON g.id = e.designation_id
        WHERE {{scope}} {{filters}}
          AND (a.status IN ('PRESENT', 'HALF_DAY_LEAVE')
-              OR ((a.status IS NULL OR a.status = 'HOLIDAY')
-                  AND e.joining_date <= h.holiday_date
+              OR (e.joining_date <= h.holiday_date
                   AND (e.exit_date IS NULL OR e.exit_date >= h.holiday_date)
                   AND e.employment_status <> 'INACTIVE'))
     `,
@@ -543,7 +650,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'PAYROLL',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'fromMonth', 'toMonth', 'from', 'to', 'departmentId', 'designationId', 'employeeTypeId', 'employeeId'],
+    filters: ['year', 'month', 'fromMonth', 'toMonth', 'from', 'to', 'departmentId', 'designationId', 'locationId', 'employeeTypeId', 'employeeId'],
     requiredOneOf: [
       ['year', 'month'],
       ['fromMonth', 'toMonth'],
@@ -593,7 +700,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'LEAVE',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['from', 'to', 'departmentId', 'designationId', 'employeeTypeId', 'supervisorId', 'employeeId', 'leaveStatus'],
+    filters: ['from', 'to', 'departmentId', 'designationId', 'locationId', 'employeeTypeId', 'supervisorId', 'employeeId', 'leaveStatus'],
     columns: [
       ...EMPLOYEE_COLUMNS,
       { key: 'leave_type_name', label: 'Leave Type', format: 'text' },
@@ -633,7 +740,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'LEAVE',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'departmentId', 'designationId', 'employeeTypeId', 'supervisorId', 'employeeId'],
+    filters: ['year', 'departmentId', 'designationId', 'locationId', 'employeeTypeId', 'supervisorId', 'employeeId'],
     requiredFilters: ['year'],
     columns: [
       ...EMPLOYEE_COLUMNS,
@@ -673,7 +780,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'PAYROLL',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'supervisorId', 'payrollRunId', 'paymentStatus'],
+    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'locationId', 'employeeTypeId', 'supervisorId', 'payrollRunId', 'paymentStatus'],
     requiredOneOf: [
       ['year', 'month'],
       ['fromMonth', 'toMonth'],
@@ -727,7 +834,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'PAYMENT',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'paymentStatus', 'payrollRunId'],
+    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'locationId', 'employeeTypeId', 'paymentStatus', 'payrollRunId'],
     requiredOneOf: [
       ['year', 'month'],
       ['fromMonth', 'toMonth'],
@@ -766,7 +873,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'PAYMENT',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['from', 'to', 'departmentId', 'designationId', 'employeeTypeId', 'employeeId'],
+    filters: ['from', 'to', 'departmentId', 'designationId', 'locationId', 'employeeTypeId', 'employeeId'],
     requiredFilters: ['from', 'to'],
     columns: [
       { key: 'payment_date', label: 'Date', format: 'date' },
@@ -803,7 +910,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     // It carries full account numbers.
     requires: PERMISSIONS.SENSITIVE_DATA_VIEW,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'paymentStatus', 'payrollRunId'],
+    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'locationId', 'employeeTypeId', 'paymentStatus', 'payrollRunId'],
     requiredOneOf: [
       ['year', 'month'],
       ['fromMonth', 'toMonth'],
@@ -840,7 +947,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'PAYROLL',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'employeeId'],
+    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'locationId', 'employeeTypeId', 'employeeId'],
     requiredOneOf: [['year'], ['fromMonth', 'toMonth']],
     columns: [
       ...EMPLOYEE_COLUMNS,
@@ -881,7 +988,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'STATUTORY',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'employeeId'],
+    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'locationId', 'employeeTypeId', 'employeeId'],
     requiredOneOf: [['year'], ['fromMonth', 'toMonth']],
     columns: [
       ...EMPLOYEE_COLUMNS,
@@ -916,7 +1023,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'PAYROLL',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'employeeId'],
+    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'locationId', 'employeeTypeId', 'employeeId'],
     requiredOneOf: [['year'], ['fromMonth', 'toMonth']],
     columns: [
       ...EMPLOYEE_COLUMNS,
@@ -951,7 +1058,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'PAYROLL',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'employeeId'],
+    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'locationId', 'employeeTypeId', 'employeeId'],
     requiredOneOf: [['year'], ['fromMonth', 'toMonth']],
     columns: [
       ...EMPLOYEE_COLUMNS,
@@ -986,7 +1093,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'STATUTORY',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'departmentId', 'designationId', 'employeeTypeId', 'employeeId'],
+    filters: ['year', 'departmentId', 'designationId', 'locationId', 'employeeTypeId', 'employeeId'],
     requiredFilters: ['year'],
     columns: [
       ...EMPLOYEE_COLUMNS,
@@ -1023,7 +1130,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'STATUTORY',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'departmentId', 'designationId', 'employeeTypeId', 'employeeId'],
+    filters: ['year', 'departmentId', 'designationId', 'locationId', 'employeeTypeId', 'employeeId'],
     requiredFilters: ['year'],
     columns: [
       ...EMPLOYEE_COLUMNS,
@@ -1066,7 +1173,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'STATUTORY',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'payrollRunId'],
+    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'locationId', 'employeeTypeId', 'payrollRunId'],
     requiredOneOf: [
       ['year', 'month'],
       ['fromMonth', 'toMonth'],
@@ -1130,7 +1237,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'STATUTORY',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'payrollRunId'],
+    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'locationId', 'employeeTypeId', 'payrollRunId'],
     requiredOneOf: [
       ['year', 'month'],
       ['fromMonth', 'toMonth'],
@@ -1183,7 +1290,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'STATUTORY',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'payrollRunId'],
+    filters: ['year', 'month', 'fromMonth', 'toMonth', 'departmentId', 'designationId', 'locationId', 'employeeTypeId', 'payrollRunId'],
     requiredOneOf: [
       ['year', 'month'],
       ['fromMonth', 'toMonth'],
@@ -1267,7 +1374,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'PAYROLL',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'supervisorId', 'employeeId'],
+    filters: ['fromMonth', 'toMonth', 'departmentId', 'designationId', 'locationId', 'employeeTypeId', 'supervisorId', 'employeeId'],
     requiredFilters: ['fromMonth', 'toMonth'],
     columns: [
       ...EMPLOYEE_COLUMNS,
@@ -1303,7 +1410,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'PAYROLL',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'supervisorId', 'employeeId'],
+    filters: ['fromMonth', 'toMonth', 'departmentId', 'designationId', 'locationId', 'employeeTypeId', 'supervisorId', 'employeeId'],
     requiredFilters: ['fromMonth', 'toMonth'],
     // One row per employee and month here; report-yearly-salary.ts works out
     // each month's holiday figures as the Salary Register does, then turns
@@ -1344,7 +1451,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'PAYROLL',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['fromMonth', 'toMonth', 'departmentId', 'designationId', 'employeeTypeId', 'supervisorId'],
+    filters: ['fromMonth', 'toMonth', 'departmentId', 'designationId', 'locationId', 'employeeTypeId', 'supervisorId'],
     requiredFilters: ['fromMonth', 'toMonth'],
     columns: [
       { key: 'report_month', label: 'Month', format: 'text' },
@@ -1374,7 +1481,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     category: 'ATTENDANCE',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
-    filters: ['fromMonth', 'toMonth', 'from', 'to', 'departmentId', 'designationId', 'employeeTypeId', 'supervisorId', 'employeeId'],
+    filters: ['fromMonth', 'toMonth', 'from', 'to', 'departmentId', 'designationId', 'locationId', 'employeeTypeId', 'supervisorId', 'employeeId'],
     requiredOneOf: [
       ['fromMonth', 'toMonth'],
       ['from', 'to'],

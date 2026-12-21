@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Download, Eye, ShieldCheck, X } from 'lucide-react'
-import { download, get, post, put } from '../../lib/api'
-import { formatDate, formatFileSize } from '../../lib/format'
+import { download, get, post, put, type ApiResponse } from '../../lib/api'
+import { formatDate, formatFileSize, humanise } from '../../lib/format'
 import { useAuth } from '../../app/providers/AuthProvider'
 import { useToast } from '../../app/providers/ToastProvider'
 import { Badge, Button, Card, Field, Input, Modal, Select, Spinner, StatusBadge } from '../../components/ui'
 import { DocumentUploader } from '../../components/forms/selectors'
-import type { IdentityProfile } from '../../types/api'
+import type { EmployeeDocument, IdentityProfile, SentForApproval } from '../../types/api'
 
 /**
  * The identity and financial section of an employee profile
@@ -16,12 +16,28 @@ import type { IdentityProfile } from '../../types/api'
  * Sensitive numbers arrive masked. Revealing one is a separate, audited request,
  * so a screenshot of this page never leaks a full Aadhaar or account number.
  */
+const DOCUMENT_CATEGORIES: [string, string][] = [
+  ['OTHER', 'Other'],
+  ['RELIEVING_LETTER', 'Relieving letter'],
+  ['PAN', 'PAN'],
+  ['AADHAAR', 'Aadhaar'],
+  ['BANK_PROOF', 'Bank proof'],
+  ['PF', 'PF'],
+  ['ESI', 'ESI'],
+  ['RESUME', 'Resume'],
+  ['OFFER_LETTER', 'Offer letter'],
+  ['EDUCATION', 'Education'],
+  ['EXPERIENCE', 'Experience'],
+  ['CONTRACT', 'Contract'],
+]
+
 export function IdentitySection({ employeeId, editable }: { employeeId: string; editable: boolean }) {
   const queryClient = useQueryClient()
   const toast = useToast()
   const { can, user } = useAuth()
 
   const [editing, setEditing] = useState<null | 'PAN' | 'AADHAAR' | 'BANK' | 'PF' | 'ESI'>(null)
+  const [uploadCategory, setUploadCategory] = useState('OTHER')
   const [revealed, setRevealed] = useState<Record<string, string>>({})
 
   const { data, isLoading, refetch } = useQuery({
@@ -52,6 +68,22 @@ export function IdentitySection({ employeeId, editable }: { employeeId: string; 
     },
     onError: (error: Error) => toast.error('Could not update verification', error.message),
   })
+
+  const verifyDocumentMutation = useMutation({
+    mutationFn: ({ documentId, ...input }: { documentId: string; status: 'VERIFIED' | 'REJECTED'; reason?: string }) =>
+      post(`/employees/${employeeId}/documents/${documentId}/verify`, input),
+    onSuccess: async () => {
+      toast.success('Verification updated')
+      await invalidate()
+    },
+    onError: (error: Error) => toast.error('Could not update verification', error.message),
+  })
+
+  const downloadDocument = (document: EmployeeDocument): void => {
+    download(`/employees/${employeeId}/documents/${document.id}/file`, document.originalFilename).catch((error: unknown) =>
+      toast.error('Could not download the document', error instanceof Error ? error.message : undefined),
+    )
+  }
 
   if (isLoading) return <Spinner />
   if (!data) return null
@@ -148,8 +180,81 @@ export function IdentitySection({ employeeId, editable }: { employeeId: string; 
     },
   ]
 
+  // Newest first: the latest upload is the one that counts.
+  const relievingLetter = data.documents.find((document) => document.category === 'RELIEVING_LETTER')
+
+  /** Download, and for a reviewer verify or reject. */
+  const documentActions = (document: EmployeeDocument) => (
+    <span style={{ display: 'inline-flex', gap: '0.25rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+      <Button variant="ghost" size="sm" icon={<Download size={14} />} onClick={() => downloadDocument(document)}>
+        Download
+      </Button>
+      {canVerify && document.verificationStatus !== 'VERIFIED' ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          icon={<Check size={14} />}
+          disabled={verifyDocumentMutation.isPending}
+          onClick={() => verifyDocumentMutation.mutate({ documentId: document.id, status: 'VERIFIED' })}
+        >
+          Verify
+        </Button>
+      ) : null}
+      {canVerify && document.verificationStatus !== 'REJECTED' ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          icon={<X size={14} />}
+          disabled={verifyDocumentMutation.isPending}
+          onClick={() => {
+            const reason = window.prompt('Why is this being rejected?')
+            if (reason) verifyDocumentMutation.mutate({ documentId: document.id, status: 'REJECTED', reason })
+          }}
+        >
+          Reject
+        </Button>
+      ) : null}
+    </span>
+  )
+
   return (
     <div className="stack">
+      <Card
+        title="Relieving letter"
+        description="Required from every employee. A No Objection Certificate or Experience Certificate is issued only once it is uploaded and verified."
+        actions={
+          relievingLetter ? (
+            <StatusBadge status={relievingLetter.verificationStatus} />
+          ) : (
+            <Badge tone="warning">Not uploaded</Badge>
+          )
+        }
+      >
+        {relievingLetter ? (
+          <div className="breakdown-row">
+            <span>
+              {relievingLetter.title}
+              <span className="subtle"> · uploaded {formatDate(relievingLetter.createdAt)}</span>
+              {relievingLetter.rejectionReason ? (
+                <span className="field-message field-message-error"> Rejected: {relievingLetter.rejectionReason}</span>
+              ) : null}
+            </span>
+            {documentActions(relievingLetter)}
+          </div>
+        ) : null}
+        {editable && relievingLetter?.verificationStatus !== 'VERIFIED' ? (
+          <div style={{ marginTop: relievingLetter ? '1rem' : 0 }}>
+            <DocumentUploader
+              employeeId={employeeId}
+              category="RELIEVING_LETTER"
+              label={relievingLetter ? 'Upload a new letter' : 'Upload relieving letter'}
+              onUploaded={() => void invalidate()}
+            />
+          </div>
+        ) : null}
+        {!editable && !relievingLetter ? <p className="muted">Not provided yet.</p> : null}
+      </Card>
+
       {sections.map((section) => (
         <Card
           key={section.key}
@@ -222,8 +327,17 @@ export function IdentitySection({ employeeId, editable }: { employeeId: string; 
 
       <Card title="Documents" description="PDF, JPG or PNG up to 10 MB. Files are served only to people who may see them.">
         {editable ? (
-          <div style={{ marginBottom: '1rem' }}>
-            <DocumentUploader employeeId={employeeId} category="OTHER" onUploaded={() => void invalidate()} />
+          <div className="stack" style={{ marginBottom: '1rem' }}>
+            <Field label="Category" htmlFor="document-category">
+              <Select id="document-category" value={uploadCategory} onChange={(event) => setUploadCategory(event.target.value)}>
+                {DOCUMENT_CATEGORIES.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <DocumentUploader employeeId={employeeId} category={uploadCategory} onUploaded={() => void invalidate()} />
           </div>
         ) : null}
 
@@ -245,26 +359,16 @@ export function IdentitySection({ employeeId, editable }: { employeeId: string; 
               {data.documents.map((document) => (
                 <tr key={document.id}>
                   <td data-label="Document">{document.title}</td>
-                  <td data-label="Category">{document.category}</td>
+                  <td data-label="Category">
+                    {DOCUMENT_CATEGORIES.find(([value]) => value === document.category)?.[1] ?? humanise(document.category)}
+                  </td>
                   <td data-label="Size">{formatFileSize(document.fileSizeBytes)}</td>
                   <td data-label="Status">
                     <StatusBadge status={document.verificationStatus} />
                   </td>
                   <td data-label="Uploaded">{formatDate(document.createdAt)}</td>
                   <td data-label="Actions" className="align-right">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      icon={<Download size={14} />}
-                      onClick={() =>
-                        void download(
-                          `/employees/${employeeId}/documents/${document.id}/file`,
-                          document.originalFilename,
-                        )
-                      }
-                    >
-                      Download
-                    </Button>
+                    {documentActions(document)}
                   </td>
                 </tr>
               ))}
@@ -347,6 +451,7 @@ function IdentityEditModal({
   onSaved: () => void
 }) {
   const toast = useToast()
+  const { can } = useAuth()
   const [values, setValues] = useState<Record<string, string>>(() => initialValues(section, profile))
   const [saving, setSaving] = useState(false)
 
@@ -355,18 +460,19 @@ function IdentityEditModal({
   const save = async (): Promise<void> => {
     setSaving(true)
     try {
+      let response: ApiResponse<SentForApproval> | null = null
       if (section === 'PAN') {
-        await put(`/employees/${employeeId}/pan`, {
+        response = await put<SentForApproval>(`/employees/${employeeId}/pan`, {
           panNumber: values.panNumber ?? '',
           panName: values.panName ?? '',
         })
       } else if (section === 'AADHAAR') {
-        await put(`/employees/${employeeId}/aadhaar`, {
+        response = await put<SentForApproval>(`/employees/${employeeId}/aadhaar`, {
           aadhaarNumber: values.aadhaarNumber ?? '',
           aadhaarName: values.aadhaarName ?? '',
         })
       } else if (section === 'BANK') {
-        await put(`/employees/${employeeId}/bank-account`, {
+        response = await put<SentForApproval>(`/employees/${employeeId}/bank-account`, {
           accountHolderName: values.accountHolderName ?? '',
           bankName: values.bankName ?? '',
           accountNumber: values.accountNumber ?? '',
@@ -377,7 +483,7 @@ function IdentityEditModal({
           isPrimary: true,
         })
       } else if (section === 'PF') {
-        await put(`/employees/${employeeId}/pf`, {
+        response = await put<SentForApproval>(`/employees/${employeeId}/pf`, {
           pfApplicable: values.pfApplicable !== 'false',
           uanNumber: values.uanNumber || null,
           pfMemberId: values.pfMemberId || null,
@@ -388,7 +494,7 @@ function IdentityEditModal({
           employerContributionPercent: profile.pf?.employerContributionPercent ?? null,
         })
       } else if (section === 'ESI') {
-        await put(`/employees/${employeeId}/esi`, {
+        response = await put<SentForApproval>(`/employees/${employeeId}/esi`, {
           esiApplicable: values.esiApplicable === 'true',
           esiNumber: values.esiNumber || null,
           esiName: values.esiName || null,
@@ -396,7 +502,8 @@ function IdentityEditModal({
           employerContributionPercent: profile.esi?.employerContributionPercent ?? null,
         })
       }
-      toast.success('Saved', 'The details will need to be verified again.')
+      if (response?.data.changeRequest) toast.info('Sent for approval', response.message)
+      else toast.success('Saved', 'The details will need to be verified again.')
       onSaved()
     } catch (error) {
       toast.error('Could not save', error instanceof Error ? error.message : undefined)
@@ -419,7 +526,11 @@ function IdentityEditModal({
     <Modal
       open
       title={titles[section] ?? 'Details'}
-      description="Changing these details resets their verification status."
+      description={
+        can('employee.update')
+          ? 'Changing these details resets their verification status.'
+          : 'Details already on file are changed by an administrator: your change is sent for approval.'
+      }
       onClose={onClose}
       footer={
         <>

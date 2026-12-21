@@ -29,6 +29,7 @@ import {
   type EmployeeScope,
 } from '../employees/employee-access.js'
 import type { AuthContext } from '../../types/express.js'
+import { attachmentDisposition } from '../../utils/files.js'
 
 /**
  * Bonuses (plan section 25).
@@ -126,6 +127,7 @@ export const bonusListQuerySchema = z.object({
   status: bonusStatusSchema.optional(),
   departmentId: idListParam.optional(),
   designationId: idListParam.optional(),
+  locationId: idListParam.optional(),
   employeeTypeId: idListParam.optional(),
 })
 
@@ -258,7 +260,7 @@ bonusRouter.get(
     const filename = `bonus-${query.fromYear}-${String(query.fromMonth).padStart(2, '0')}-to-${query.toYear}-${String(query.toMonth).padStart(2, '0')}.xlsx`
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     res.setHeader('Content-Length', String(buffer.length))
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
+    res.setHeader('Content-Disposition', attachmentDisposition(filename))
     res.setHeader('Cache-Control', 'private, no-store')
     res.send(buffer)
   }),
@@ -286,6 +288,7 @@ bonusRouter.get(
     if (filters.status) conditions.push(`b.status = $${push(filters.status)}`)
     if (filters.departmentId?.length) conditions.push(`e.department_id = ANY($${push(filters.departmentId)}::uuid[])`)
     if (filters.designationId?.length) conditions.push(`e.designation_id = ANY($${push(filters.designationId)}::uuid[])`)
+    if (filters.locationId?.length) conditions.push(`e.location_id = ANY($${push(filters.locationId)}::uuid[])`)
     if (filters.employeeTypeId?.length) conditions.push(`e.employee_type_id = ANY($${push(filters.employeeTypeId)}::uuid[])`)
 
     const rows = await queryRows<BonusRow>(

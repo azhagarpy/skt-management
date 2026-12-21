@@ -1,21 +1,23 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
-import { FileDown, FileSignature, ScrollText } from 'lucide-react'
-import { download, get } from '../../lib/api'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Award, Check, Download, FileDown, FileSignature, ScrollText } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { download, get, post } from '../../lib/api'
 import { formatCurrency } from '../../lib/format'
 import { useToast } from '../../app/providers/ToastProvider'
-import { Button, Card, Field, Input, PageHeader, Select, Spinner } from '../../components/ui'
-import { EmployeeSelector } from '../../components/forms/selectors'
-import type { EmployeeSummary } from '../../types/api'
+import { Badge, Button, Card, Field, Input, PageHeader, Select, Spinner, StatusBadge } from '../../components/ui'
+import { DocumentUploader, EmployeeSelector } from '../../components/forms/selectors'
+import type { EmployeeDocument, EmployeeSummary } from '../../types/api'
 
 /**
- * Payslips, No Objection Certificates and Letters of Appointment, downloaded
- * one employee at a time.
+ * Payslips, No Objection and Experience Certificates and Letters of
+ * Appointment, downloaded one employee at a time.
  *
  * Payslips come as a single PDF with a page per month over the chosen range;
  * only months whose payroll has been approved are offered. Neither the NOC nor
  * the appointment letter is tied to a month - both are generated from the
- * employee's current record.
+ * employee's current record. The two certificates need the employee's
+ * relieving letter on file and verified, which can be done here too.
  */
 
 interface PayslipMonth {
@@ -29,6 +31,7 @@ interface PayslipMonth {
 
 export default function PayslipDocumentsPage() {
   const toast = useToast()
+  const queryClient = useQueryClient()
 
   const [employeeId, setEmployeeId] = useState('')
   const [employee, setEmployee] = useState<EmployeeSummary | undefined>()
@@ -80,6 +83,35 @@ export default function PayslipDocumentsPage() {
     onError: (error: Error) => toast.error('Could not create the certificate', error.message),
   })
 
+  const experienceMutation = useMutation({
+    mutationFn: () =>
+      download('/experience-certificate', `experience-certificate-${employee?.employeeCode ?? 'employee'}.pdf`, { employeeId }),
+    onError: (error: Error) => toast.error('Could not create the certificate', error.message),
+  })
+
+  // Newest first: the latest relieving letter is the one that counts.
+  const lettersQuery = useQuery({
+    queryKey: ['employee', employeeId, 'relieving-letter'],
+    queryFn: () => get<EmployeeDocument[]>(`/employees/${employeeId}/documents`, { category: 'RELIEVING_LETTER' }),
+    enabled: Boolean(employeeId),
+  })
+  const letter = lettersQuery.data?.[0]
+  const letterVerified = letter?.verificationStatus === 'VERIFIED'
+  const refreshLetter = (): void => void queryClient.invalidateQueries({ queryKey: ['employee', employeeId] })
+
+  const verifyLetterMutation = useMutation({
+    mutationFn: (documentId: string) =>
+      post(`/employees/${employeeId}/documents/${documentId}/verify`, { status: 'VERIFIED' }),
+    onSuccess: () => {
+      toast.success('Relieving letter verified')
+      refreshLetter()
+    },
+    onError: (error: Error) => toast.error('Could not verify the letter', error.message),
+  })
+  const certificateHint = letterVerified ? null : (
+    <p className="field-message">Available once the relieving letter is uploaded and verified.</p>
+  )
+
   const appointmentMutation = useMutation({
     mutationFn: () =>
       download('/appointment-letter', `appointment-letter-${employee?.employeeCode ?? 'employee'}.pdf`, {
@@ -95,7 +127,7 @@ export default function PayslipDocumentsPage() {
     <div className="page">
       <PageHeader
         title="Payslips & letters"
-        description="Download an employee's payslips, No Objection Certificate or Letter of Appointment as a PDF."
+        description="Download an employee's payslips, No Objection Certificate, Experience Certificate or Letter of Appointment as a PDF."
       />
 
       <Card title="Employee" description="Choose whose documents to prepare.">
@@ -111,6 +143,61 @@ export default function PayslipDocumentsPage() {
           />
         </Field>
       </Card>
+
+      {employeeId ? (
+        <Card
+          title="Relieving letter"
+          description="Needed on file and verified before a No Objection Certificate or Experience Certificate is issued."
+          actions={
+            lettersQuery.isLoading ? null : letter ? (
+              <StatusBadge status={letter.verificationStatus} />
+            ) : (
+              <Badge tone="warning">Not uploaded</Badge>
+            )
+          }
+        >
+          {letter ? (
+            <div className="row" style={{ alignItems: 'center', gap: '0.5rem' }}>
+              <span>{letter.title}</span>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<Download size={14} />}
+                onClick={() =>
+                  void download(`/employees/${employeeId}/documents/${letter.id}/file`, letter.originalFilename).catch(
+                    (error: unknown) =>
+                      toast.error('Could not download the letter', error instanceof Error ? error.message : undefined),
+                  )
+                }
+              >
+                Download
+              </Button>
+              {letterVerified ? null : (
+                <Button
+                  size="sm"
+                  icon={<Check size={14} />}
+                  loading={verifyLetterMutation.isPending}
+                  onClick={() => verifyLetterMutation.mutate(letter.id)}
+                >
+                  Verify
+                </Button>
+              )}
+              <Link to={`/employees/${employeeId}`}>Open profile</Link>
+            </div>
+          ) : null}
+          {lettersQuery.isSuccess && !letterVerified ? (
+            <div style={{ marginTop: letter ? '1rem' : 0 }}>
+              <DocumentUploader
+                key={employeeId}
+                employeeId={employeeId}
+                category="RELIEVING_LETTER"
+                label={letter ? 'Upload a new letter' : 'Upload relieving letter'}
+                onUploaded={refreshLetter}
+              />
+            </div>
+          ) : null}
+        </Card>
+      ) : null}
 
       <div className="grid grid-2">
         <Card
@@ -192,11 +279,36 @@ export default function PayslipDocumentsPage() {
                 <Button
                   icon={<ScrollText size={15} />}
                   loading={nocMutation.isPending}
+                  disabled={!letterVerified}
                   onClick={() => nocMutation.mutate()}
                 >
                   Download NOC
                 </Button>
               </div>
+              {certificateHint}
+            </div>
+          )}
+        </Card>
+
+        <Card
+          title="Experience Certificate"
+          description="A one page certificate on the company letterhead, stating the employee's section, department, dates and length of service."
+        >
+          {!employeeId ? (
+            <p className="muted">Choose an employee first.</p>
+          ) : (
+            <div className="stack">
+              <div>
+                <Button
+                  icon={<Award size={15} />}
+                  loading={experienceMutation.isPending}
+                  disabled={!letterVerified}
+                  onClick={() => experienceMutation.mutate()}
+                >
+                  Download experience certificate
+                </Button>
+              </div>
+              {certificateHint}
             </div>
           )}
         </Card>

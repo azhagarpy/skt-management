@@ -11,7 +11,7 @@ import { sendCreated, sendSuccess } from '../../utils/http.js'
 import { ApiError } from '../../utils/api-error.js'
 import { monthLabel, type IsoDate } from '../../utils/dates.js'
 import { toMinor, toNumericString, type Minor } from '../../utils/money.js'
-import { extensionForType, sanitiseFilename, sniffContentType } from '../../utils/files.js'
+import { attachmentDisposition, extensionForType, sanitiseFilename, sniffContentType } from '../../utils/files.js'
 import { logger } from '../../utils/logger.js'
 import { storage } from '../documents/storage.service.js'
 import { isoDateSchema } from '../employees/employees.validation.js'
@@ -387,7 +387,7 @@ statutoryPaymentRouter.get(
     const buffer = await storage.get(existing.proof_path)
     res.setHeader('Content-Type', existing.proof_mime_type)
     res.setHeader('Content-Length', String(buffer.length))
-    res.setHeader('Content-Disposition', `attachment; filename="${sanitiseFilename(existing.proof_filename)}"`)
+    res.setHeader('Content-Disposition', attachmentDisposition(existing.proof_filename))
     res.setHeader('Cache-Control', 'private, no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.send(buffer)

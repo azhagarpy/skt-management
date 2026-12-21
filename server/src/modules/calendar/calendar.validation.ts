@@ -143,6 +143,7 @@ export const weeklyOffCalendarQuerySchema = z.object({
   days: z.coerce.number().int().min(1).max(42).default(7),
   departmentId: idListParam.optional(),
   designationId: idListParam.optional(),
+  locationId: idListParam.optional(),
   employeeTypeId: idListParam.optional(),
   supervisorId: z.string().uuid().optional(),
   search: z.string().trim().max(120).optional(),

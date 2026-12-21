@@ -15,6 +15,7 @@ import { logger } from '../../utils/logger.js'
 import { auditContextFrom, recordAudit } from '../audit/audit.service.js'
 import { PERMISSIONS } from '../auth/permissions.js'
 import { localStorageRoot } from '../documents/storage.service.js'
+import { attachmentDisposition } from '../../utils/files.js'
 
 /**
  * Full backup download (Settings > Backup).
@@ -224,7 +225,7 @@ backupRouter.get(
       })
 
       res.setHeader('Content-Type', 'application/zip')
-      res.setHeader('Content-Disposition', `attachment; filename="skt-backup-${timestamp(createdAt)}.zip"`)
+      res.setHeader('Content-Disposition', attachmentDisposition(`skt-backup-${timestamp(createdAt)}.zip`))
       res.setHeader('Cache-Control', 'private, no-store')
 
       const archive = archiver('zip', { zlib: { level: 6 } })

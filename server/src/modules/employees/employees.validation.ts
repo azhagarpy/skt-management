@@ -84,20 +84,11 @@ export const createEmployeeSchema = z
     address: addressSchema.nullish(),
     emergencyContact: emergencyContactSchema.nullish(),
 
-    /** When present, a login is created alongside the employee record. */
-    createUserAccount: z.boolean().default(false),
-    userEmail: z.string().trim().toLowerCase().email().max(254).nullish(),
+    /** A login is always created, under the username generated from the employee code. */
     userRole: roleSchema.default('EMPLOYEE'),
     temporaryPassword: z.string().min(10).max(128).nullish(),
   })
   .superRefine((value, ctx) => {
-    if (value.createUserAccount && !value.userEmail && !value.workEmail && !value.personalEmail) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['userEmail'],
-        message: 'An email address is required to create a login',
-      })
-    }
     if (value.dateOfBirth && value.dateOfBirth >= value.joiningDate) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -160,6 +151,9 @@ export const updateOwnProfileSchema = z.object({
   personalEmail: z.string().trim().toLowerCase().email().max(254).nullish(),
   mobileNumber: phoneSchema.nullish(),
   alternateNumber: phoneSchema.nullish(),
+  gender: genderSchema.optional(),
+  dateOfBirth: isoDateSchema.nullish(),
+  parentName: z.string().trim().max(160).nullish(),
   maritalStatus: maritalStatusSchema.optional(),
   bloodGroup: z.string().trim().max(8).nullish(),
   address: addressSchema.optional(),
@@ -172,7 +166,7 @@ export const employeeListQuerySchema = paginationSchema.extend({
   departmentId: idListParam.optional(),
   /** One or more sections. */
   designationId: idListParam.optional(),
-  locationId: z.string().uuid().optional(),
+  locationId: idListParam.optional(),
   supervisorId: z.string().uuid().optional(),
   employmentStatus: employmentStatusSchema.optional(),
   employmentType: employmentTypeSchema.optional(),

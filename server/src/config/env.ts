@@ -57,6 +57,26 @@ const envSchema = z.object({
   WHATSAPP_PAYSLIP_TEMPLATE_NAME: z.string().default('skt_payslip_document'),
   WHATSAPP_PAYSLIP_TEMPLATE_LANGUAGE: z.string().default('en'),
 
+  /**
+   * Where the web app is opened, for links sent by email. Empty uses the first
+   * CORS_ORIGIN.
+   */
+  APP_URL: z.string().optional().default(''),
+
+  /**
+   * Email delivery, used for password reset links. The `log` driver sends
+   * nothing and only notes that an email would have gone out; `smtp` delivers
+   * through any mail provider's SMTP server.
+   */
+  MAIL_DRIVER: z.enum(['log', 'smtp']).default('log'),
+  MAIL_FROM: z.string().optional().default(''),
+  SMTP_HOST: z.string().optional().default(''),
+  SMTP_PORT: z.coerce.number().int().positive().default(587),
+  /** True for a connection that is TLS from the start (usually port 465); otherwise STARTTLS is used. */
+  SMTP_SECURE: bool.default(false),
+  SMTP_USER: z.string().optional().default(''),
+  SMTP_PASSWORD: z.string().optional().default(''),
+
   REDIS_URL: z.string().optional().default(''),
   SEED_DEFAULT_PASSWORD: z.string().default('Passw0rd!123'),
 })

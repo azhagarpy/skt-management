@@ -5,7 +5,7 @@ import { get, patch, post } from '../../lib/api'
 import { MONTH_NAMES, todayIso } from '../../lib/format'
 import { useToast } from '../../app/providers/ToastProvider'
 import { Avatar, Button, ErrorState, Field, Modal, SearchInput, Select, Spinner, Tabs, Textarea } from '../../components/ui'
-import { DepartmentMultiSelector, EmployeeSelector, SectionMultiSelector, SupervisorSelector, SupplyTypeMultiSelector, idsParam, useLeaveTypes } from '../../components/forms/selectors'
+import { DepartmentMultiSelector, EmployeeSelector, LocationMultiSelector, SectionMultiSelector, SupervisorSelector, SupplyTypeMultiSelector, idsParam, useLeaveTypes } from '../../components/forms/selectors'
 import type { AttendanceCalendar, AttendanceCalendarDay, AttendanceStatus, CalendarStatus } from '../../types/api'
 import { RequestChangeModal } from './AttendanceChangeRequests'
 
@@ -936,6 +936,7 @@ export function AttendanceCalendarView({
   }
   const [departmentIds, setDepartmentIds] = useState<string[]>([])
   const [sectionIds, setSectionIds] = useState<string[]>([])
+  const [locationIds, setLocationIds] = useState<string[]>([])
   const [supplyTypeIds, setSupplyTypeIds] = useState<string[]>([])
   const [supervisorId, setSupervisorId] = useState('')
   const [employeeId, setEmployeeId] = useState(initialEmployeeId ?? '')
@@ -949,6 +950,7 @@ export function AttendanceCalendarView({
     to,
     departmentId: idsParam(departmentIds),
     designationId: idsParam(sectionIds),
+    locationId: idsParam(locationIds),
     employeeTypeId: idsParam(supplyTypeIds),
     supervisorId: supervisorId || undefined,
     employeeId: employeeId || undefined,
@@ -1046,6 +1048,9 @@ export function AttendanceCalendarView({
         </Field>
         <Field label="Section" htmlFor="calendar-section">
           <SectionMultiSelector departmentIds={departmentIds} id="calendar-section" value={sectionIds} onChange={setSectionIds} />
+        </Field>
+        <Field label="Location" htmlFor="calendar-location">
+          <LocationMultiSelector departmentIds={departmentIds} sectionIds={sectionIds} id="calendar-location" value={locationIds} onChange={setLocationIds} />
         </Field>
         <Field label="Supply type" htmlFor="calendar-supply-type">
           <SupplyTypeMultiSelector id="calendar-supply-type" value={supplyTypeIds} onChange={setSupplyTypeIds} />

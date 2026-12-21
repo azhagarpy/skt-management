@@ -10,10 +10,21 @@ import {
 } from '../../utils/pdf.js'
 
 /**
- * A No Objection Certificate: an employment confirmation with a "no objection"
- * statement, issued on the organization's letterhead. It carries no pay figures
- * and is not tied to any month.
+ * The two employment certificates, issued on the organization's letterhead: a
+ * No Objection Certificate, which confirms the employment and adds a "no
+ * objection" statement, and an Experience Certificate, which confirms the
+ * length of service. Neither carries pay figures nor is tied to any month.
  */
+
+/** What sets one certificate apart from the other. */
+interface CertificateWording {
+  title: string
+  refPrefix: string
+  /** Rows after the ones every certificate has. */
+  extraRows: [string, string][]
+  /** The paragraphs under the particulars. */
+  closing: string[]
+}
 
 export interface NocData {
   letterhead: Letterhead
@@ -41,10 +52,49 @@ function body(doc: Pdf, text: string, y: number): number {
 }
 
 export function drawNoc(doc: Pdf, data: NocData): void {
+  drawCertificate(doc, data, {
+    title: 'NO OBJECTION CERTIFICATE',
+    refPrefix: 'NOC',
+    extraRows: [],
+    closing: [
+      data.purpose
+        ? `This certificate is issued at the request of the employee for the purpose of ${data.purpose}. The Company has no objection to the same.`
+        : 'This certificate is issued at the request of the employee. The Company has no objection in this regard.',
+      'This certificate is issued without any liability or obligation on the part of the Company.',
+    ],
+  })
+}
+
+/** Completed years and months from one date to another, the last day included: "2 years 3 months". */
+export function serviceLength(from: string, to: string): string {
+  const start = new Date(`${from}T00:00:00Z`)
+  const end = new Date(`${to}T00:00:00Z`)
+  end.setUTCDate(end.getUTCDate() + 1)
+  let months = (end.getUTCFullYear() - start.getUTCFullYear()) * 12 + (end.getUTCMonth() - start.getUTCMonth())
+  if (end.getUTCDate() < start.getUTCDate()) months -= 1
+  if (months < 1) return 'Less than a month'
+  const count = (value: number, unit: string): string => (value === 0 ? '' : `${value} ${unit}${value === 1 ? '' : 's'}`)
+  return [count(Math.floor(months / 12), 'year'), count(months % 12, 'month')].filter(Boolean).join(' ')
+}
+
+export function drawExperienceCertificate(doc: Pdf, data: NocData): void {
+  const until = data.isCurrent ? data.issuedOn : data.exitDate
+  drawCertificate(doc, data, {
+    title: 'EXPERIENCE CERTIFICATE',
+    refPrefix: 'EXP',
+    extraRows: until ? [['Length of service', serviceLength(data.joiningDate, until)]] : [],
+    closing: [
+      `This certificate is issued on the basis of the Company's records, as proof of the employee's experience with ${data.letterhead.name}.`,
+      `We wish ${data.employeeName} success in all future endeavours.`,
+    ],
+  })
+}
+
+function drawCertificate(doc: Pdf, data: NocData, wording: CertificateWording): void {
   let y = drawLetterhead(doc, data.letterhead) + 34
 
   // --- Title ---------------------------------------------------------------------
-  doc.font('Helvetica-Bold').fontSize(16).fillColor(COLOR.accent).text('NO OBJECTION CERTIFICATE', PAGE.left, y, {
+  doc.font('Helvetica-Bold').fontSize(16).fillColor(COLOR.accent).text(wording.title, PAGE.left, y, {
     width: PAGE.width,
     align: 'center',
     characterSpacing: 0.6,
@@ -54,7 +104,7 @@ export function drawNoc(doc: Pdf, data: NocData): void {
   y += 22
 
   // --- Reference and date --------------------------------------------------------
-  const ref = `NOC/${data.employeeCode}/${data.issuedOn.replace(/-/g, '')}`
+  const ref = `${wording.refPrefix}/${data.employeeCode}/${data.issuedOn.replace(/-/g, '')}`
   doc.font('Helvetica').fontSize(9.5).fillColor(COLOR.muted)
   doc.text(`Ref. No: ${ref}`, PAGE.left, y, { width: PAGE.width / 2, lineBreak: false })
   doc.text(`Date: ${longDate(data.issuedOn)}`, PAGE.left + PAGE.width / 2, y, { width: PAGE.width / 2, align: 'right', lineBreak: false })
@@ -94,6 +144,7 @@ export function drawNoc(doc: Pdf, data: NocData): void {
     ['Date of joining', longDate(data.joiningDate)],
   ]
   if (!data.isCurrent && data.exitDate) rows.push(['Date of leaving', longDate(data.exitDate)])
+  rows.push(...wording.extraRows)
 
   const rowHeight = 24
   const tableTop = y
@@ -106,16 +157,11 @@ export function drawNoc(doc: Pdf, data: NocData): void {
   })
   y = tableTop + rows.length * rowHeight + 22
 
-  // --- No objection ------------------------------------------------------------------
-  y = body(
-    doc,
-    data.purpose
-      ? `This certificate is issued at the request of the employee for the purpose of ${data.purpose}. The Company has no objection to the same.`
-      : 'This certificate is issued at the request of the employee. The Company has no objection in this regard.',
-    y,
-  )
-  y += 12
-  y = body(doc, 'This certificate is issued without any liability or obligation on the part of the Company.', y)
+  // --- Closing statement --------------------------------------------------------------
+  wording.closing.forEach((paragraph, index) => {
+    if (index > 0) y += 12
+    y = body(doc, paragraph, y)
+  })
 
   // --- Signature -----------------------------------------------------------------------
   const signatureTop = Math.max(y + 70, 560)
@@ -131,4 +177,8 @@ export function drawNoc(doc: Pdf, data: NocData): void {
 
 export function renderNocPdf(data: NocData): Promise<Buffer> {
   return buildPdf(`No Objection Certificate ${data.employeeCode}`, (doc) => drawNoc(doc, data))
+}
+
+export function renderExperienceCertificatePdf(data: NocData): Promise<Buffer> {
+  return buildPdf(`Experience Certificate ${data.employeeCode}`, (doc) => drawExperienceCertificate(doc, data))
 }

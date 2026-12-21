@@ -3,6 +3,9 @@ import { logger } from '../../utils/logger.js'
 import { withTransaction } from '../../database/tx.js'
 import { pool } from '../../database/pool.js'
 import { recordAudit, type AuditContext } from '../audit/audit.service.js'
+import { appUrl, sendMail } from '../mail/mail.service.js'
+import { isGeneratedUsername } from '../employees/employee-login.js'
+import { env } from '../../config/env.js'
 import * as repository from './auth.repository.js'
 import { employmentEndedMessage } from './leavers.js'
 import { hashPassword, verifyPassword } from './password.service.js'
@@ -389,14 +392,52 @@ export interface ForgotPasswordResult {
   resetToken?: string
 }
 
-export async function forgotPassword(email: string, includeToken: boolean): Promise<ForgotPasswordResult> {
-  const user = await repository.findUserByEmail(email)
-  // Always succeed: revealing whether an address exists would leak accounts.
+/**
+ * Where a reset link goes: the email on the employee's record, personal first.
+ * A generated username (SENT0583@sktransport.io) looks like an address but is
+ * nobody's mailbox, so it is used only by logins with a real email of their own.
+ */
+export function registeredEmail(user: {
+  email: string
+  employee_code: string | null
+  personal_email: string | null
+  work_email: string | null
+}): string | null {
+  const candidates = [user.personal_email, user.work_email, user.email]
+  return candidates.find((email): email is string => Boolean(email) && !isGeneratedUsername(email as string, user.employee_code)) ?? null
+}
+
+export async function forgotPassword(identifier: string, includeToken: boolean): Promise<ForgotPasswordResult> {
+  const user = (await repository.findUserByIdentifier(identifier)) ?? (await repository.findUserByRegisteredEmail(identifier))
+  // Always succeed: revealing whether an account exists would leak accounts.
   if (!user || user.status !== 'ACTIVE' || user.employment_ended) return {}
+
+  const to = registeredEmail(user)
+  if (!to) {
+    logger.warn({ userId: user.id }, 'Password reset asked for a login with no registered email address')
+    return {}
+  }
 
   const { token, hash } = generateOpaqueToken()
   await repository.invalidateOtherResetTokens(user.id)
   await repository.storePasswordResetToken({ userId: user.id, tokenHash: hash, expiresAt: passwordResetExpiry() })
+
+  // Not awaited: the time a send takes would tell an account that exists from one that does not.
+  void sendMail({
+    to,
+    subject: 'Reset your SKT password',
+    text: [
+      `Hello ${user.full_name},`,
+      '',
+      'A password reset was asked for your SKT login. Open this link to choose a new password:',
+      '',
+      `${appUrl()}/reset-password?token=${encodeURIComponent(token)}`,
+      '',
+      `Username: ${user.email}`,
+      `The link works once and expires in ${env.PASSWORD_RESET_TOKEN_EXPIRES_IN}.`,
+      'If you did not ask for this, ignore this email. Your password has not changed.',
+    ].join('\n'),
+  }).catch((error: unknown) => logger.error({ err: error, userId: user.id }, 'Could not send the password reset email'))
 
   logger.info({ userId: user.id }, 'Password reset token issued')
   return includeToken ? { resetToken: token } : {}

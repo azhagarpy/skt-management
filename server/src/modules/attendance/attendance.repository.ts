@@ -66,7 +66,7 @@ export interface DailySheetRow {
 export async function dailySheet(
   scope: ScopeClause,
   date: IsoDate,
-  filters: { departmentId?: string[]; designationId?: string[]; employeeTypeId?: string[]; supervisorId?: string; locationId?: string; search?: string; status?: string; unmarkedOnly?: boolean },
+  filters: { departmentId?: string[]; designationId?: string[]; locationId?: string[]; employeeTypeId?: string[]; supervisorId?: string; search?: string; status?: string; unmarkedOnly?: boolean },
   db: Queryable = pool,
 ): Promise<DailySheetRow[]> {
   const params: unknown[] = [...scope.params]
@@ -86,9 +86,9 @@ export async function dailySheet(
 
   if (filters.departmentId?.length) conditions.push(`e.department_id = ANY($${push(filters.departmentId)}::uuid[])`)
   if (filters.designationId?.length) conditions.push(`e.designation_id = ANY($${push(filters.designationId)}::uuid[])`)
+  if (filters.locationId?.length) conditions.push(`e.location_id = ANY($${push(filters.locationId)}::uuid[])`)
   if (filters.employeeTypeId?.length) conditions.push(`e.employee_type_id = ANY($${push(filters.employeeTypeId)}::uuid[])`)
   if (filters.supervisorId) conditions.push(`e.supervisor_id = $${push(filters.supervisorId)}`)
-  if (filters.locationId) conditions.push(`e.location_id = $${push(filters.locationId)}`)
   if (filters.search) {
     const index = push(`%${filters.search}%`)
     conditions.push(`(e.employee_code ILIKE $${index} OR e.first_name ILIKE $${index} OR e.last_name ILIKE $${index})`)
@@ -161,7 +161,7 @@ export async function calendarEmployees(
   scope: ScopeClause,
   from: IsoDate,
   to: IsoDate,
-  filters: { departmentId?: string[]; designationId?: string[]; employeeTypeId?: string[]; supervisorId?: string; employeeId?: string; search?: string },
+  filters: { departmentId?: string[]; designationId?: string[]; locationId?: string[]; employeeTypeId?: string[]; supervisorId?: string; employeeId?: string; search?: string },
   db: Queryable = pool,
 ): Promise<CalendarEmployeeRow[]> {
   const params: unknown[] = [...scope.params]
@@ -178,6 +178,7 @@ export async function calendarEmployees(
   ]
   if (filters.departmentId?.length) conditions.push(`e.department_id = ANY($${push(filters.departmentId)}::uuid[])`)
   if (filters.designationId?.length) conditions.push(`e.designation_id = ANY($${push(filters.designationId)}::uuid[])`)
+  if (filters.locationId?.length) conditions.push(`e.location_id = ANY($${push(filters.locationId)}::uuid[])`)
   if (filters.employeeTypeId?.length) conditions.push(`e.employee_type_id = ANY($${push(filters.employeeTypeId)}::uuid[])`)
   if (filters.supervisorId) conditions.push(`e.supervisor_id = $${push(filters.supervisorId)}`)
   if (filters.employeeId) conditions.push(`e.id = $${push(filters.employeeId)}`)
@@ -216,7 +217,7 @@ export async function calendarEmployees(
 
 export async function listAttendance(
   scope: ScopeClause,
-  filters: { from: IsoDate; to: IsoDate; employeeId?: string; departmentId?: string[]; designationId?: string[]; employeeTypeId?: string[]; supervisorId?: string; status?: string },
+  filters: { from: IsoDate; to: IsoDate; employeeId?: string; departmentId?: string[]; designationId?: string[]; locationId?: string[]; employeeTypeId?: string[]; supervisorId?: string; status?: string },
   db: Queryable = pool,
 ): Promise<AttendanceWithEmployeeRow[]> {
   const params: unknown[] = [...scope.params]
@@ -230,6 +231,7 @@ export async function listAttendance(
   if (filters.employeeId) conditions.push(`a.employee_id = $${push(filters.employeeId)}`)
   if (filters.departmentId?.length) conditions.push(`e.department_id = ANY($${push(filters.departmentId)}::uuid[])`)
   if (filters.designationId?.length) conditions.push(`e.designation_id = ANY($${push(filters.designationId)}::uuid[])`)
+  if (filters.locationId?.length) conditions.push(`e.location_id = ANY($${push(filters.locationId)}::uuid[])`)
   if (filters.employeeTypeId?.length) conditions.push(`e.employee_type_id = ANY($${push(filters.employeeTypeId)}::uuid[])`)
   if (filters.supervisorId) conditions.push(`e.supervisor_id = $${push(filters.supervisorId)}`)
   if (filters.status) conditions.push(`a.status = $${push(filters.status)}`)

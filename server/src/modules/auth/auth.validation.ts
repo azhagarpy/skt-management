@@ -22,8 +22,9 @@ export const refreshSchema = z.object({
   refreshToken: z.string().min(10).max(512).optional(),
 })
 
+/** The login username, the employee ID, or the email address on the employee's record. */
 export const forgotPasswordSchema = z.object({
-  email: emailSchema,
+  identifier: z.string().trim().min(1, 'Enter your username, employee ID or email').max(254),
 })
 
 export const resetPasswordSchema = z.object({

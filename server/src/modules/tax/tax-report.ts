@@ -141,6 +141,7 @@ const taxPeriodShape = {
   toMonth: z.coerce.number().int().min(1).max(12),
   departmentId: idListParam.optional(),
   designationId: idListParam.optional(),
+  locationId: idListParam.optional(),
   employeeTypeId: idListParam.optional(),
 }
 

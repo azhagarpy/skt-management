@@ -11,7 +11,7 @@ import { asyncHandler } from '../../utils/async-handler.js'
 import { sendCreated, sendNoContent, sendSuccess } from '../../utils/http.js'
 import { ApiError } from '../../utils/api-error.js'
 import { storage } from '../documents/storage.service.js'
-import { sanitiseFilename, sniffContentType, extensionForType } from '../../utils/files.js'
+import { attachmentDisposition, extensionForType, sanitiseFilename, sniffContentType } from '../../utils/files.js'
 import { isoDateSchema } from '../employees/employees.validation.js'
 import { auditContextFrom, recordAudit } from '../audit/audit.service.js'
 import { PERMISSIONS } from '../auth/permissions.js'
@@ -358,7 +358,7 @@ lwfRouter.get(
     const buffer = await storage.get(existing.proof_path)
     res.setHeader('Content-Type', existing.proof_mime_type ?? 'application/octet-stream')
     res.setHeader('Content-Length', String(buffer.length))
-    res.setHeader('Content-Disposition', `attachment; filename="${existing.proof_filename ?? 'lwf-reference'}"`)
+    res.setHeader('Content-Disposition', attachmentDisposition(existing.proof_filename ?? 'lwf-reference'))
     res.setHeader('Cache-Control', 'private, no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.send(buffer)

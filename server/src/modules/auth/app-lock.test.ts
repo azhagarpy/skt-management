@@ -37,6 +37,8 @@ function user(overrides: Partial<UserWithEmployee> = {}): UserWithEmployee {
     employee_id: 'emp-1',
     employee_code: 'SENT0001',
     employee_exit_date: null,
+  personal_email: null,
+  work_email: null,
     employment_ended: false,
     ...overrides,
   }

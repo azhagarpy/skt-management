@@ -5,7 +5,7 @@ import { requireAuth } from '../../middleware/authenticate.js'
 import { ApiError } from '../../utils/api-error.js'
 import { auditContextFrom } from '../audit/audit.service.js'
 import { requireOwnEmployeeId } from '../employees/employee-access.js'
-import { sanitiseFilename } from '../../utils/files.js'
+import { attachmentDisposition } from '../../utils/files.js'
 import * as service from './documents.service.js'
 import type {
   AadhaarInput,
@@ -23,6 +23,10 @@ import type { AuthContext } from '../../types/express.js'
 function targetEmployeeId(auth: AuthContext, param: string | undefined): string {
   if (!param || param === 'me') return requireOwnEmployeeId(auth)
   return param
+}
+
+function savedMessage(changeRequest: { fields: string[] } | null, saved: string): string {
+  return changeRequest ? 'These details are already on file, so the change has been sent to an administrator for approval.' : saved
 }
 
 export const listDocuments = asyncHandler(async (req: Request, res: Response) => {
@@ -62,7 +66,7 @@ export const downloadDocument = asyncHandler(async (req: Request, res: Response)
 
   res.setHeader('Content-Type', file.mimeType)
   res.setHeader('Content-Length', String(file.buffer.length))
-  res.setHeader('Content-Disposition', `attachment; filename="${sanitiseFilename(file.filename)}"`)
+  res.setHeader('Content-Disposition', attachmentDisposition(file.filename))
   res.setHeader('Cache-Control', 'private, no-store')
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.send(file.buffer)
@@ -98,35 +102,35 @@ export const savePan = asyncHandler(async (req: Request, res: Response) => {
   const auth = requireAuth(req)
   const employeeId = targetEmployeeId(auth, req.params.id)
   const data = await service.savePan(auth, employeeId, req.body as PanInput, auditContextFrom(req))
-  return sendSuccess(res, data, 'PAN details saved successfully')
+  return sendSuccess(res, data, savedMessage(data.changeRequest, 'PAN details saved successfully'))
 })
 
 export const saveAadhaar = asyncHandler(async (req: Request, res: Response) => {
   const auth = requireAuth(req)
   const employeeId = targetEmployeeId(auth, req.params.id)
   const data = await service.saveAadhaar(auth, employeeId, req.body as AadhaarInput, auditContextFrom(req))
-  return sendSuccess(res, data, 'Aadhaar details saved successfully')
+  return sendSuccess(res, data, savedMessage(data.changeRequest, 'Aadhaar details saved successfully'))
 })
 
 export const saveBankAccount = asyncHandler(async (req: Request, res: Response) => {
   const auth = requireAuth(req)
   const employeeId = targetEmployeeId(auth, req.params.id)
   const data = await service.saveBankAccount(auth, employeeId, req.body as BankAccountInput, auditContextFrom(req))
-  return sendSuccess(res, data, 'Bank details saved successfully')
+  return sendSuccess(res, data, savedMessage(data.changeRequest, 'Bank details saved successfully'))
 })
 
 export const savePf = asyncHandler(async (req: Request, res: Response) => {
   const auth = requireAuth(req)
   const employeeId = targetEmployeeId(auth, req.params.id)
   const data = await service.savePf(auth, employeeId, req.body as PfInput, auditContextFrom(req))
-  return sendSuccess(res, data, 'PF details saved successfully')
+  return sendSuccess(res, data, savedMessage(data.changeRequest, 'PF details saved successfully'))
 })
 
 export const saveEsi = asyncHandler(async (req: Request, res: Response) => {
   const auth = requireAuth(req)
   const employeeId = targetEmployeeId(auth, req.params.id)
   const data = await service.saveEsi(auth, employeeId, req.body as EsiInput, auditContextFrom(req))
-  return sendSuccess(res, data, 'ESI details saved successfully')
+  return sendSuccess(res, data, savedMessage(data.changeRequest, 'ESI details saved successfully'))
 })
 
 export const verifySection = asyncHandler(async (req: Request, res: Response) => {
