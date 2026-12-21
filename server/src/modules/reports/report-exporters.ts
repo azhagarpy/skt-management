@@ -19,6 +19,7 @@ export interface ExportPayload {
 
 function formatValue(value: unknown, format: ReportColumn['format']): string {
   if (value === null || value === undefined || value === '') return ''
+  if (format === 'flag') return Number(value) > 0 ? 'Yes' : ''
 
   switch (format) {
     case 'date':
@@ -47,6 +48,11 @@ function csvCell(value: string): string {
   return escaped
 }
 
+/** A total cell. The total of a flag column is a count, not a Yes. */
+function formatTotal(value: unknown, format: ReportColumn['format']): string {
+  return formatValue(value, format === 'flag' ? 'number' : format)
+}
+
 export function toCsv(payload: ExportPayload): Buffer {
   const { definition, rows, totals } = payload
   const lines: string[] = []
@@ -66,7 +72,7 @@ export function toCsv(payload: ExportPayload): Buffer {
         .map((column, index) => {
           if (index === 0 && !column.total) return csvCell('Total')
           if (!column.total) return ''
-          return csvCell(formatValue(totals[column.key], column.format))
+          return csvCell(formatTotal(totals[column.key], column.format))
         })
         .join(','),
     )
@@ -113,6 +119,7 @@ export async function toExcel(payload: ExportPayload): Promise<Buffer> {
         return Number.isFinite(numeric) ? numeric : value
       }
       if (column.format === 'date') return normaliseDate(value as string | Date) ?? ''
+      if (column.format === 'flag') return formatValue(value, column.format)
       return String(value)
     })
     sheet.addRow(values)
@@ -303,7 +310,7 @@ export function toPdf(payload: ExportPayload): Promise<Buffer> {
     const hasTotals = columns.some((column) => column.total) && rows.length > 0
     const totalCells = hasTotals
       ? columns.map((column, index) =>
-          index === 0 && !column.total ? 'Total' : column.total ? formatValue(totals[column.key], column.format) : '',
+          index === 0 && !column.total ? 'Total' : column.total ? formatTotal(totals[column.key], column.format) : '',
         )
       : null
 

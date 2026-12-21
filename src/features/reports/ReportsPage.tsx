@@ -311,6 +311,8 @@ export default function ReportsPage() {
   const renderCell = (value: unknown, format: ReportColumn['format']): string => {
     if (value === null || value === undefined || value === '') return '—'
     switch (format) {
+      case 'flag':
+        return Number(value) > 0 ? 'Yes' : ''
       case 'currency':
         return formatCurrency(Number(value))
       case 'amount':
@@ -370,7 +372,7 @@ export default function ReportsPage() {
 
   /** The label "total" sits in the first column, unless that column has a total of its own to show. */
   const totalCell = (column: ReportColumn, index: number, label: string, values: Record<string, number>) =>
-    index === 0 && !column.total ? label : column.total ? renderCell(values[column.key], column.format) : ''
+    index === 0 && !column.total ? label : column.total ? renderCell(values[column.key], column.format === 'flag' ? 'number' : column.format) : ''
 
   if (catalogueQuery.isLoading) return <Spinner label="Loading reports" />
 

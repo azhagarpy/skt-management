@@ -402,9 +402,9 @@ once the letter is verified, and only to a supervisor or higher.
 **Reports** — *Employee Master* carries every employee detail and exports to Excel from
 Reports or from the Employees page. Aadhaar, PAN and account numbers are masked, except in an
 export made by someone allowed to view sensitive details, which is audited. The *Holiday*
-report shows, for each holiday, how many employees were paid for it (eligible) and how many
-employed that day were not (ineligible: absent, on leave, weekly off or lost to the sandwich
-rule). The counts follow the filters picked.
+report lists every employee for each holiday, marked *Eligible* (paid for it) or *Not
+Eligible* (absent, on leave, weekly off or lost to the sandwich rule; no amounts). The total
+row counts each. Over several holidays an employee is counted once per holiday.
 
 **File names** — every downloaded file is named in camelCase, with no spaces, underscores or
 hyphens: `payslipSENT0583Mar2026.pdf`.

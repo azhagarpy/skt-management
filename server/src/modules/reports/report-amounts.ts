@@ -248,24 +248,27 @@ async function paidRestedHolidays(
   return paid
 }
 
+/** What an employee the holiday did not pay was marked that day. */
+const NOT_PAID_LABELS: Record<string, string> = { ABSENT: 'Absent', ON_LEAVE: 'On leave', WEEKLY_OFF: 'Weekly off' }
+
 /**
- * Keeps the rows of employees the holiday pays, each with its holiday's count
- * of eligible employees (those rows) and ineligible ones (the rows dropped).
+ * Marks each row eligible or not for its holiday, as two 1/0 columns so that
+ * their totals count the employees. One not eligible is paid nothing for it.
  */
-export function countEligibility(rows: ReportRow[], isEligible: (row: ReportRow) => boolean): ReportRow[] {
-  const counts = new Map<unknown, { eligible: number; ineligible: number }>()
-  const kept = rows.filter((row) => {
-    const count = counts.get(row.holiday_date) ?? { eligible: 0, ineligible: 0 }
-    const eligible = isEligible(row)
-    if (eligible) count.eligible += 1
-    else count.ineligible += 1
-    counts.set(row.holiday_date, count)
-    return eligible
-  })
-  return kept.map((row) => {
-    const count = counts.get(row.holiday_date)
-    return { ...row, eligible_count: count?.eligible ?? 0, ineligible_count: count?.ineligible ?? 0 }
-  })
+export function markEligibility(rows: ReportRow[], isEligible: (row: ReportRow) => boolean): ReportRow[] {
+  return rows.map((row) =>
+    isEligible(row)
+      ? { ...row, eligible: 1, not_eligible: 0 }
+      : {
+          ...row,
+          eligible: 0,
+          not_eligible: 1,
+          worked: NOT_PAID_LABELS[String(row.attendance_status)] ?? row.worked,
+          holiday_wage: 0,
+          extra_pay: 0,
+          total_amount: 0,
+        },
+  )
 }
 
 /**
@@ -278,11 +281,9 @@ export function countEligibility(rows: ReportRow[], isEligible: (row: ReportRow)
  *    does in payroll.
  *  - Rested: the holiday pay, without the components left out of holiday pay
  *    (Special Allowance), as Extra Pay - what the Salary Register counts in
- *    Holiday Wages. A rested holiday payroll does not pay (isPaidRestedHoliday)
- *    is dropped from the report.
- *
- * Every row also carries how many employees its holiday paid and how many it
- * did not (countEligibility).
+ *    Holiday Wages.
+ *  - Not eligible: a rested holiday payroll does not pay (isPaidRestedHoliday)
+ *    is listed with no amounts (markEligibility).
  */
 export async function addHolidayAmounts(organizationId: string, rows: ReportRow[]): Promise<ReportRow[]> {
   if (rows.length === 0) return rows
@@ -292,14 +293,15 @@ export async function addHolidayAmounts(organizationId: string, rows: ReportRow[
   const contextTo = addDays(span.to, HOLIDAY_CONTEXT_DAYS)
   const calendar = await buildCalendarContext(organizationId, contextFrom, contextTo)
   const paidRested = await paidRestedHolidays(rows.filter(isRestedRow), calendar, contextFrom, contextTo)
-  const kept = countEligibility(rows, (row) => !isRestedRow(row) || paidRested.has(`${row.employee_id}|${row.holiday_date}`))
+  const marked = markEligibility(rows, (row) => !isRestedRow(row) || paidRested.has(`${row.employee_id}|${row.holiday_date}`))
 
   const salaryFor = await loadPeriodSalaries(
     organizationId,
-    kept.map((row) => employeeDate(row, 'holiday_date')),
+    marked.filter((row) => row.eligible === 1).map((row) => employeeDate(row, 'holiday_date')),
   )
 
-  return kept.map((row) => {
+  return marked.map((row) => {
+    if (row.eligible !== 1) return row
     const salary = salaryFor(employeeDate(row, 'holiday_date'))
     if (!salary) return { ...row, holiday_wage: null, extra_pay: null, total_amount: null }
 

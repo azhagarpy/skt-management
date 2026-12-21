@@ -1240,7 +1240,8 @@ export interface AuditLogEntry {
 export interface ReportColumn {
   key: string
   label: string
-  format: 'text' | 'number' | 'currency' | 'amount' | 'date' | 'days' | 'percent'
+  /** A flag is 1 or 0 on a row (Yes or blank); its total is a count. */
+  format: 'flag' | 'text' | 'number' | 'currency' | 'amount' | 'date' | 'days' | 'percent'
   total?: boolean
 }
 

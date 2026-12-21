@@ -18,7 +18,8 @@ import { countDaysBetween, datesBetween, type IsoDate } from '../../utils/dates.
 export type ReportCategory = 'EMPLOYEE' | 'ATTENDANCE' | 'LEAVE' | 'PAYROLL' | 'PAYMENT' | 'STATUTORY'
 
 /** `amount`: a plain figure to two decimals, for a column whose rows hold different kinds of figure. */
-export type ColumnFormat = 'text' | 'number' | 'currency' | 'amount' | 'date' | 'days' | 'percent'
+/** A `flag` is 1 or 0 on a row, shown as Yes or blank; its total is how many rows have it. */
+export type ColumnFormat = 'flag' | 'text' | 'number' | 'currency' | 'amount' | 'date' | 'days' | 'percent'
 
 export interface ReportColumn {
   key: string
@@ -576,7 +577,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     key: 'holiday-report',
     name: 'Holiday Report',
     description:
-      'The holidays in a month or date range and everyone paid for them. Those who worked a holiday - a full day or a half day - get the day\'s wage and the extra pay for working it. Those who rested on it get the holiday pay as Extra Pay, without the components left out of holiday pay (Special Allowance), unless they lost it by being absent or on a half day on both sides of it. Eligible Employee Count is how many employees were paid for that holiday; Ineligible Employee Count is how many were employed that day but were not paid for it - absent, on leave, on their weekly off, or having lost it. Both follow the filters chosen.',
+      'The holidays in a month or date range and every employee on them, marked eligible or not eligible for the holiday; the total row counts each. Those who worked a holiday - a full day or a half day - get the day\'s wage and the extra pay for working it. Those who rested on it get the holiday pay as Extra Pay, without the components left out of holiday pay (Special Allowance), unless they lost it by being absent or on a half day on both sides of it. Those not eligible - absent, on leave, on their weekly off, or having lost it - are listed with no amounts.',
     category: 'ATTENDANCE',
     permission: PERMISSIONS.REPORT_VIEW_ALL,
     employeeAlias: 'e',
@@ -591,14 +592,13 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
       { key: 'holiday_date', label: 'Date', format: 'date' },
       { key: 'holiday_name', label: 'Holiday', format: 'text' },
       ...EMPLOYEE_COLUMNS,
+      { key: 'eligible', label: 'Eligible', format: 'flag', total: true },
+      { key: 'not_eligible', label: 'Not Eligible', format: 'flag', total: true },
       { key: 'worked', label: 'Worked', format: 'text' },
       { key: 'days_worked', label: 'Days Worked', format: 'days', total: true },
       { key: 'holiday_wage', label: 'Holiday Wage', format: 'currency', total: true },
       { key: 'extra_pay', label: 'Extra Pay', format: 'currency', total: true },
       { key: 'total_amount', label: 'Total Amount', format: 'currency', total: true },
-      // The holiday's own figures, the same on each of its rows, so not totalled.
-      { key: 'eligible_count', label: 'Eligible Employee Count', format: 'number' },
-      { key: 'ineligible_count', label: 'Ineligible Employee Count', format: 'number' },
     ],
     // Only mandatory holidays count: an optional one leaves the day a working
     // day (calendar.service.ts). Holidays are matched by date, not by
@@ -607,8 +607,8 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
     // both names. A half day on a holiday is half of it worked, as payroll pays it.
     //
     // Everyone employed that day whom payroll pays (not INACTIVE) is a candidate
-    // here, however the day is marked. report-amounts.ts drops, and counts as
-    // ineligible, the ones payroll would not pay: absent, on leave, lost to the
+    // here, however the day is marked. report-amounts.ts marks as
+    // not eligible the ones payroll would not pay: absent, on leave, lost to the
     // sandwich rule, or unmarked on a day their calendar does not keep a holiday.
     sql: `
       SELECT h.holiday_date,
