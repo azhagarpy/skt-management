@@ -32,6 +32,8 @@ import type { AttendanceImportBody, ConflictMode } from './attendance-import.val
  */
 
 const LIST_LIMIT = 100
+/** Skipped days are listed one per row, so the cap is higher than the other lists. */
+const SKIPPED_LIST_LIMIT = 1000
 
 type SkipReason = 'notEmployed' | 'locked' | 'protectedLeave' | 'alreadyMarked'
 
@@ -49,6 +51,20 @@ interface Conflict extends PlannedWrite {
   previousStatus: string
 }
 
+/** One day the import leaves alone, with what is needed to explain why. */
+export interface SkippedRecord {
+  reason: SkipReason | 'unrecognisedCode'
+  employeeCode: string
+  employeeName: string
+  date: IsoDate
+  /** What the sheet says for the day; for an unrecognised code, the raw code. */
+  sheetValue: string
+  /** The attendance already on the day, when there is one. */
+  currentStatus: string | null
+  joiningDate: IsoDate | null
+  exitDate: IsoDate | null
+}
+
 interface Plan {
   sheet: ParsedSheet
   from: IsoDate
@@ -59,6 +75,8 @@ interface Plan {
   conflicts: Conflict[]
   unchanged: number
   skipped: Record<SkipReason, number>
+  /** Every skipped day, in sheet order, with its reason. */
+  skippedRecords: SkippedRecord[]
   unrecognisedCodes: number
   /** "Absent" cells that fell on a holiday or weekly off and were recorded as that day off. */
   absentAsDayOff: number
@@ -128,7 +146,8 @@ export async function buildPlan(
     conflicts: [],
     unchanged: 0,
     skipped: { notEmployed: 0, locked: 0, protectedLeave: 0, alreadyMarked: 0 },
-    unrecognisedCodes: sheet.unrecognised.filter((item) => item.date >= from && item.date <= to).length,
+    skippedRecords: [],
+    unrecognisedCodes: 0,
     absentAsDayOff: 0,
     unknownEmployees: [],
     outOfScope: [],
@@ -144,6 +163,45 @@ export async function buildPlan(
       plan.byDate.set(date, row)
     }
     return row
+  }
+
+  const skip = (
+    reason: SkipReason,
+    employee: repository.ImportEmployeeRow,
+    date: IsoDate,
+    sheetValue: string,
+    currentStatus: string | null = null,
+  ) => {
+    plan.skipped[reason] += 1
+    plan.skippedRecords.push({
+      reason,
+      employeeCode: employee.employee_code,
+      employeeName: fullName(employee.first_name, employee.last_name),
+      date,
+      sheetValue,
+      currentStatus,
+      joiningDate: employee.joining_date,
+      exitDate: employee.exit_date,
+    })
+  }
+
+  // Cells the parser could not read. Only people this user may update are
+  // listed; the rest are already reported as unknown or out of scope.
+  for (const item of sheet.unrecognised) {
+    if (item.date < from || item.date > to) continue
+    plan.unrecognisedCodes += 1
+    const employee = byCode.get(item.personId)
+    if (employee && !canTouch(employee)) continue
+    plan.skippedRecords.push({
+      reason: 'unrecognisedCode',
+      employeeCode: employee?.employee_code ?? item.personId,
+      employeeName: employee ? fullName(employee.first_name, employee.last_name) : '',
+      date: item.date,
+      sheetValue: item.code,
+      currentStatus: null,
+      joiningDate: employee?.joining_date ?? null,
+      exitDate: employee?.exit_date ?? null,
+    })
   }
 
   for (const entry of entries) {
@@ -165,7 +223,7 @@ export async function buildPlan(
 
     // A date outside the employment window cannot carry attendance (same rule as marking by hand).
     if (entry.date < employee.joining_date || (employee.exit_date && entry.date > employee.exit_date)) {
-      plan.skipped.notEmployed += 1
+      skip('notEmployed', employee, entry.date, entry.status)
       continue
     }
 
@@ -212,7 +270,7 @@ export async function buildPlan(
       continue
     }
     if (current.locked_by_payroll_run_id) {
-      plan.skipped.locked += 1
+      skip('locked', employee, entry.date, status, current.status)
       continue
     }
     if (current.status === status) {
@@ -223,11 +281,11 @@ export async function buildPlan(
     // The device reads "absent" for someone on approved leave; overriding would
     // silently sever the leave request, so those days are never touched.
     if (current.leave_request_id) {
-      plan.skipped.protectedLeave += 1
+      skip('protectedLeave', employee, entry.date, status, current.status)
       continue
     }
     if (isMarked(current) && !canChange) {
-      plan.skipped.alreadyMarked += 1
+      skip('alreadyMarked', employee, entry.date, status, current.status)
       continue
     }
     plan.conflicts.push({ ...write, previousStatus: current.status })
@@ -283,6 +341,12 @@ export async function previewImport(auth: AuthContext, file: Express.Multer.File
       currentStatus: conflict.previousStatus,
       sheetStatus: conflict.status,
     })),
+    skippedRecords: {
+      total: plan.skippedRecords.length,
+      items: [...plan.skippedRecords]
+        .sort((a, b) => a.reason.localeCompare(b.reason) || a.employeeCode.localeCompare(b.employeeCode) || a.date.localeCompare(b.date))
+        .slice(0, SKIPPED_LIST_LIMIT),
+    },
     unknownEmployees: { total: plan.unknownEmployees.length, items: plan.unknownEmployees.slice(0, LIST_LIMIT) },
     outOfScope: { total: plan.outOfScope.length, items: plan.outOfScope.slice(0, LIST_LIMIT) },
     duplicates: sheet.duplicates,

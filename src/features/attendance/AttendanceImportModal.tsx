@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileSpreadsheet, Upload } from 'lucide-react'
+import { Download, FileSpreadsheet, Upload } from 'lucide-react'
 import { upload } from '../../lib/api'
 import { formatDate, humanise } from '../../lib/format'
 import { useToast } from '../../app/providers/ToastProvider'
@@ -9,6 +9,8 @@ import type {
   AttendanceImportConflictMode,
   AttendanceImportPreview,
   AttendanceImportResult,
+  AttendanceImportSkippedRecord,
+  AttendanceImportSkipReason,
 } from '../../types/api'
 
 /**
@@ -346,6 +348,7 @@ export default function AttendanceImportModal({ open, onClose }: { open: boolean
             ) : null}
 
             <Notes data={data} />
+            <SkippedRecords data={data} />
           </>
         ) : null}
       </div>
@@ -375,7 +378,7 @@ function Notes({ data }: { data: AttendanceImportPreview }) {
   if (summary.protectedLeave > 0) notes.push(`${summary.protectedLeave} day(s) are on approved leave and were left as they are.`)
   if (summary.alreadyMarked > 0) notes.push(`${summary.alreadyMarked} day(s) are already marked and were left as they are. Only an administrator can change them: send a change request from the attendance calendar.`)
   if (summary.locked > 0) notes.push(`${summary.locked} day(s) belong to a locked payroll run and cannot be changed.`)
-  if (summary.notEmployed > 0) notes.push(`${summary.notEmployed} day(s) fall before joining or after the exit date.`)
+  if (summary.notEmployed > 0) notes.push(`${summary.notEmployed} day(s) fall before joining or after the exit date - see the skipped records below for each employee and date.`)
   if (summary.unrecognisedCodes > 0) notes.push(`${summary.unrecognisedCodes} cell(s) hold a code that is not recognised (P, A, HF, WO, H).`)
   if (data.duplicates > 0) notes.push(`${data.duplicates} repeated row(s) in the sheet were merged.`)
 
@@ -388,6 +391,140 @@ function Notes({ data }: { data: AttendanceImportPreview }) {
           <li key={note}>{note}</li>
         ))}
       </ul>
+    </div>
+  )
+}
+
+const SKIP_REASONS: { reason: AttendanceImportSkipReason; title: string }[] = [
+  { reason: 'notEmployed', title: 'Outside the employment period' },
+  { reason: 'alreadyMarked', title: 'Already marked' },
+  { reason: 'protectedLeave', title: 'On approved leave' },
+  { reason: 'locked', title: 'Locked by payroll' },
+  { reason: 'unrecognisedCode', title: 'Unrecognised code' },
+]
+
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000)
+}
+
+/** Why one day was skipped, in words specific to that employee and date. */
+function explainSkip(record: AttendanceImportSkippedRecord): string {
+  switch (record.reason) {
+    case 'notEmployed': {
+      if (record.joiningDate && record.date < record.joiningDate) {
+        const gap = daysBetween(record.date, record.joiningDate)
+        return `Before the joining date: joined on ${formatDate(record.joiningDate)}, ${gap} day${gap === 1 ? '' : 's'} after this date. Correct the joining date on the employee record if it is wrong.`
+      }
+      if (record.exitDate) {
+        const gap = daysBetween(record.exitDate, record.date)
+        return `After the exit date: left on ${formatDate(record.exitDate)}, ${gap} day${gap === 1 ? '' : 's'} before this date. Correct the exit date on the employee record if it is wrong.`
+      }
+      return 'Outside the employment period.'
+    }
+    case 'alreadyMarked':
+      return `Already marked ${humanise(record.currentStatus ?? '')}. Only an administrator can change it: send a change request from the attendance calendar.`
+    case 'protectedLeave':
+      return `On approved leave (${humanise(record.currentStatus ?? '')}). Cancel the leave first if the employee actually worked.`
+    case 'locked':
+      return `Currently ${humanise(record.currentStatus ?? '')}, and this day belongs to a locked payroll run.`
+    case 'unrecognisedCode':
+      return `The cell holds "${record.sheetValue}", which is not one of P, A, HF, WO or H.`
+  }
+}
+
+function csvCell(value: string): string {
+  return /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
+}
+
+function downloadSkipped(records: AttendanceImportSkippedRecord[], fileName: string): void {
+  const titles = new Map(SKIP_REASONS.map((item) => [item.reason, item.title]))
+  const rows = [
+    ['Employee code', 'Employee name', 'Date', 'Sheet says', 'Currently', 'Joining date', 'Exit date', 'Reason', 'Details'],
+    ...records.map((record) => [
+      record.employeeCode,
+      record.employeeName,
+      record.date,
+      record.reason === 'unrecognisedCode' ? record.sheetValue : humanise(record.sheetValue),
+      record.currentStatus ? humanise(record.currentStatus) : '',
+      record.joiningDate ?? '',
+      record.exitDate ?? '',
+      titles.get(record.reason) ?? record.reason,
+      explainSkip(record),
+    ]),
+  ]
+  const blob = new Blob([rows.map((row) => row.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `${fileName.replace(/\.xlsx$/i, '') || 'attendance'}-skipped.csv`
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+/** Every skipped day, grouped by reason, with the employee, date and why. */
+function SkippedRecords({ data }: { data: AttendanceImportPreview }) {
+  const { items, total } = data.skippedRecords
+  if (total === 0) return null
+
+  return (
+    <div className="stack" style={{ gap: '0.5rem' }}>
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+        <p className="field-label" style={{ margin: 0 }}>
+          Skipped records ({total})
+        </p>
+        <Button variant="secondary" size="sm" icon={<Download size={14} />} onClick={() => downloadSkipped(items, data.fileName)}>
+          Download as CSV
+        </Button>
+      </div>
+      {total > items.length ? (
+        <p className="subtle">
+          Showing the first {items.length} of {total}.
+        </p>
+      ) : null}
+
+      {SKIP_REASONS.map(({ reason, title }) => {
+        const rows = items.filter((record) => record.reason === reason)
+        if (rows.length === 0) return null
+        const people = new Set(rows.map((record) => record.employeeCode)).size
+        return (
+          <details key={reason} open={reason === 'notEmployed'}>
+            <summary style={{ cursor: 'pointer' }}>
+              <strong>{title}</strong>{' '}
+              <span className="subtle">
+                {rows.length} day{rows.length === 1 ? '' : 's'} · {people} employee{people === 1 ? '' : 's'}
+              </span>
+            </summary>
+            <div className="data-table-wrapper" style={{ maxHeight: '18rem', overflow: 'auto', marginTop: '0.5rem' }}>
+              <table className="data-table">
+                <caption className="sr-only">{title}</caption>
+                <thead>
+                  <tr>
+                    <th>Employee</th>
+                    <th>Date</th>
+                    <th>Sheet says</th>
+                    <th>Why it was skipped</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((record) => (
+                    <tr key={`${record.reason}-${record.employeeCode}-${record.date}`}>
+                      <td data-label="Employee">
+                        <strong>{record.employeeName || record.employeeCode}</strong>
+                        {record.employeeName ? <p className="subtle">{record.employeeCode}</p> : null}
+                      </td>
+                      <td data-label="Date">{formatDate(record.date)}</td>
+                      <td data-label="Sheet says">
+                        {record.reason === 'unrecognisedCode' ? record.sheetValue : humanise(record.sheetValue)}
+                      </td>
+                      <td data-label="Why it was skipped">{explainSkip(record)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        )
+      })}
     </div>
   )
 }

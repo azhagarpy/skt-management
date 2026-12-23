@@ -440,9 +440,25 @@ export interface AttendanceImportPreview {
     currentStatus: AttendanceStatus
     sheetStatus: AttendanceStatus
   }[]
+  /** Every day the import leaves alone, one row each, with its reason. */
+  skippedRecords: { total: number; items: AttendanceImportSkippedRecord[] }
   unknownEmployees: { total: number; items: { personId: string; name: string }[] }
   outOfScope: { total: number; items: { personId: string; name: string }[] }
   duplicates: number
+}
+
+export type AttendanceImportSkipReason = 'notEmployed' | 'locked' | 'protectedLeave' | 'alreadyMarked' | 'unrecognisedCode'
+
+export interface AttendanceImportSkippedRecord {
+  reason: AttendanceImportSkipReason
+  employeeCode: string
+  employeeName: string
+  date: string
+  /** What the sheet says for the day; for an unrecognised code, the raw code. */
+  sheetValue: string
+  currentStatus: AttendanceStatus | null
+  joiningDate: string | null
+  exitDate: string | null
 }
 
 export interface AttendanceImportResult {
