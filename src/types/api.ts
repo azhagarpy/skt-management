@@ -24,7 +24,8 @@ export interface EmployeeType {
   employeeCount?: number
 }
 
-export type PlantType = 'ULTRATECH' | 'ICL'
+/** A plant's code; plants are a list managed under Organization. */
+export type PlantType = string
 
 /** An employee category from the list an administrator manages; printed as the Designation on the Letter of Appointment. */
 export interface EmployeeCategory {
@@ -179,6 +180,18 @@ export interface Location {
   employeeCount?: number
 }
 
+export interface Plant {
+  id: string
+  name: string
+  code: string
+  addressLine1: string | null
+  city: string | null
+  state: string | null
+  description: string | null
+  isActive: boolean
+  employeeCount?: number
+}
+
 export interface EmployeeSummary {
   id: string
   employeeCode: string
@@ -209,6 +222,8 @@ export interface EmployeeSummary {
   employeeTypeName: string | null
   employeeTypeCode: string | null
   plant: PlantType | null
+  /** The plant's name, for display; `plant` holds its code. */
+  plantName: string | null
   categoryId: string | null
   categoryName: string | null
   overtimeRateOverride: number | null
@@ -1372,3 +1387,66 @@ export interface EmployeeDashboard {
 }
 
 export type DashboardData = SuperAdminDashboard | SupervisorDashboard | EmployeeDashboard
+
+export type ResignationStatus =
+  | 'PENDING_SUPERVISOR'
+  | 'PENDING_MANAGER'
+  | 'PENDING_ADMIN'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'WITHDRAWN'
+
+export type ResignationStage = 'SUPERVISOR' | 'MANAGER' | 'ADMIN'
+
+export interface ResignationStep {
+  key: 'RECORDED' | ResignationStage
+  label: string
+  /** Who acts at this step: a person's name, or "Administrator". */
+  assignee: string | null
+  state: 'DONE' | 'CURRENT' | 'WAITING' | 'SKIPPED' | 'REJECTED' | 'CANCELLED'
+  actorName: string | null
+  at: string | null
+  comment: string | null
+}
+
+export interface Resignation {
+  id: string
+  employeeId: string
+  employeeCode: string
+  employeeName: string
+  departmentName: string | null
+  joiningDate: string
+  letterDate: string
+  requestedLastDay: string | null
+  /** As the verifiers set them; written to the employee on approval. */
+  noticeStartDate: string | null
+  exitDate: string | null
+  reason: string | null
+  hasLetter: boolean
+  letterFileName: string | null
+  status: ResignationStatus
+  stage: ResignationStage | null
+  supervisorName: string | null
+  managerName: string | null
+  createdByName: string | null
+  createdAt: string
+  updatedAt: string
+  steps: ResignationStep[]
+  history: {
+    action: string
+    stage: ResignationStage | null
+    comment: string | null
+    /** Date changes made with this event, old and new. */
+    changes: Partial<Record<'noticeStartDate' | 'exitDate', { from: string | null; to: string | null }>>
+    actorName: string | null
+    at: string
+  }[]
+  /** Only whoever holds the current step may change the dates or decide. */
+  canEditDates: boolean
+  canVerify: boolean
+  canApprove: boolean
+  canReject: boolean
+  canWithdraw: boolean
+  isOwn: boolean
+  canDownloadCertificates: boolean
+}

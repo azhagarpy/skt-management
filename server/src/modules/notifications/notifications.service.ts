@@ -23,6 +23,8 @@ export type NotificationType =
   | 'ATTENDANCE_CHANGE_REVIEWED'
   | 'EMPLOYEE_CHANGE_REQUESTED'
   | 'EMPLOYEE_CHANGE_REVIEWED'
+  | 'RESIGNATION_PENDING'
+  | 'RESIGNATION_DECIDED'
   | 'GENERAL'
 
 export interface NotificationInput {

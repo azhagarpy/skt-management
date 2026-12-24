@@ -201,7 +201,7 @@ export default function EmployeeDetailPage() {
               <Badge tone="neutral">{humanise(data.employmentType)}</Badge>
               <Badge tone="info">{humanise(data.salaryBasis)} paid</Badge>
               {data.employeeTypeName ? <Badge tone="neutral">{data.employeeTypeName}</Badge> : null}
-              {data.plant ? <Badge tone="neutral">{humanise(data.plant)}</Badge> : null}
+              {data.plant ? <Badge tone="neutral">{data.plantName ?? data.plant}</Badge> : null}
               {data.isManager ? <Badge tone="accent">Manager</Badge> : null}
               {data.isSupervisor ? <Badge tone="accent">Supervisor</Badge> : null}
             </div>
@@ -310,10 +310,10 @@ export default function EmployeeDetailPage() {
             <DetailRow label="Employment status" value={humanise(data.employmentStatus)} />
             <DetailRow label="Salary basis" value={humanise(data.salaryBasis)} />
             <DetailRow label="Supply type" value={data.employeeTypeName ?? '—'} />
-            <DetailRow label="Plant" value={data.plant ? humanise(data.plant) : '—'} />
+            <DetailRow label="Plant" value={data.plantName ?? data.plant ?? '—'} />
             <DetailRow label="Joining date" value={formatDate(data.joiningDate)} />
             <DetailRow label="Confirmation date" value={formatDate(data.confirmationDate)} />
-            <DetailRow label="Notice start" value={formatDate(data.noticeStartDate)} />
+            <DetailRow label="Notice date" value={formatDate(data.noticeStartDate)} />
             <DetailRow label="Exit date" value={formatDate(data.exitDate)} />
             <DetailRow label="Exit reason" value={data.exitReason ?? '—'} />
           </dl>

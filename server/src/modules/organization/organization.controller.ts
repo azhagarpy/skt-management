@@ -12,6 +12,7 @@ import type {
   EmployeeTypeInput,
   ListQuery,
   LocationInput,
+  PlantInput,
   SettingsUpsertInput,
   UpdateDepartmentInput,
   UpdateDesignationInput,
@@ -19,6 +20,7 @@ import type {
   UpdateEmployeeTypeInput,
   UpdateLocationInput,
   UpdateOrganizationInput,
+  UpdatePlantInput,
 } from './organization.validation.js'
 
 export const getOrganization = asyncHandler(async (req: Request, res: Response) => {
@@ -203,6 +205,39 @@ export const deleteLocation = asyncHandler(async (req: Request, res: Response) =
   const auth = requireAuth(req)
   await service.deleteLocation(auth.organizationId, req.params.id as string, auditContextFrom(req))
   return sendNoContent(res, 'Location deleted successfully')
+})
+
+export const listPlants = asyncHandler(async (req: Request, res: Response) => {
+  const auth = requireAuth(req)
+  return sendSuccess(res, await service.listPlants(auth.organizationId, req.query as unknown as ListQuery))
+})
+
+export const getPlant = asyncHandler(async (req: Request, res: Response) => {
+  const auth = requireAuth(req)
+  return sendSuccess(res, await service.getPlant(auth.organizationId, req.params.id as string))
+})
+
+export const createPlant = asyncHandler(async (req: Request, res: Response) => {
+  const auth = requireAuth(req)
+  const data = await service.createPlant(auth.organizationId, req.body as PlantInput, auditContextFrom(req))
+  return sendCreated(res, data, 'Plant created successfully')
+})
+
+export const updatePlant = asyncHandler(async (req: Request, res: Response) => {
+  const auth = requireAuth(req)
+  const data = await service.updatePlant(
+    auth.organizationId,
+    req.params.id as string,
+    req.body as UpdatePlantInput,
+    auditContextFrom(req),
+  )
+  return sendSuccess(res, data, 'Plant updated successfully')
+})
+
+export const deletePlant = asyncHandler(async (req: Request, res: Response) => {
+  const auth = requireAuth(req)
+  await service.deletePlant(auth.organizationId, req.params.id as string, auditContextFrom(req))
+  return sendNoContent(res, 'Plant deleted successfully')
 })
 
 export const listSettings = asyncHandler(async (req: Request, res: Response) => {

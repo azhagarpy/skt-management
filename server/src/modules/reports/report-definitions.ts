@@ -380,7 +380,7 @@ export const REPORT_DEFINITIONS: ReportDefinition[] = [
              ec.name AS category_name,
              CASE WHEN m.id IS NULL THEN NULL
                   ELSE trim(m.first_name || ' ' || coalesce(m.last_name, '')) END AS manager_name,
-             e.plant::text AS plant,
+             coalesce((SELECT pl.name FROM plants pl WHERE pl.organization_id = e.organization_id AND pl.code = e.plant), e.plant) AS plant,
              e.skill_category::text AS skill_category,
              e.duties,
              e.confirmation_date,

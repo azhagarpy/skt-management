@@ -13,6 +13,7 @@ import {
   employeeTypeSchema,
   listQuerySchema,
   locationSchema,
+  plantSchema,
   settingsUpsertSchema,
   updateDepartmentSchema,
   updateDesignationSchema,
@@ -20,6 +21,7 @@ import {
   updateEmployeeTypeSchema,
   updateLocationSchema,
   updateOrganizationSchema,
+  updatePlantSchema,
   uuidParam,
 } from './organization.validation.js'
 
@@ -207,6 +209,43 @@ locationRouter.delete(
   requirePermissions(PERMISSIONS.LOCATION_MANAGE),
   validate({ params: idParam }),
   controller.deleteLocation,
+)
+
+// ---------------------------------------------------------------------------
+// Plants: a standalone list, under the same permissions as locations.
+// ---------------------------------------------------------------------------
+export const plantRouter = Router()
+plantRouter.use(authenticate)
+
+plantRouter.get(
+  '/',
+  requirePermissions(PERMISSIONS.LOCATION_VIEW),
+  validate({ query: listQuerySchema }),
+  controller.listPlants,
+)
+plantRouter.post(
+  '/',
+  requirePermissions(PERMISSIONS.LOCATION_MANAGE),
+  validate({ body: plantSchema }),
+  controller.createPlant,
+)
+plantRouter.get(
+  '/:id',
+  requirePermissions(PERMISSIONS.LOCATION_VIEW),
+  validate({ params: idParam }),
+  controller.getPlant,
+)
+plantRouter.patch(
+  '/:id',
+  requirePermissions(PERMISSIONS.LOCATION_MANAGE),
+  validate({ params: idParam, body: updatePlantSchema }),
+  controller.updatePlant,
+)
+plantRouter.delete(
+  '/:id',
+  requirePermissions(PERMISSIONS.LOCATION_MANAGE),
+  validate({ params: idParam }),
+  controller.deletePlant,
 )
 
 // ---------------------------------------------------------------------------

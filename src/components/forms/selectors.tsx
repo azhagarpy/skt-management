@@ -5,7 +5,7 @@ import { Upload, X } from 'lucide-react'
 import { get, getWithMeta, upload } from '../../lib/api'
 import { formatFileSize } from '../../lib/format'
 import { Button, Select } from '../ui'
-import type { Department, Designation, EmployeeCategory, EmployeeDetail, EmployeeSummary, EmployeeType, LeaveType, Location, SalaryStructure, Shift } from '../../types/api'
+import type { Department, Designation, EmployeeCategory, EmployeeDetail, EmployeeSummary, EmployeeType, LeaveType, Location, Plant, SalaryStructure, Shift } from '../../types/api'
 
 /**
  * Reusable pickers.
@@ -52,6 +52,14 @@ export function useLocations() {
   return useQuery({
     queryKey: ['locations', 'options'],
     queryFn: () => get<Location[]>('/locations', { isActive: true }),
+    staleTime: REFERENCE_DATA_STALE_TIME,
+  })
+}
+
+export function usePlants() {
+  return useQuery({
+    queryKey: ['plants', 'options'],
+    queryFn: () => get<Plant[]>('/plants', { isActive: true }),
     staleTime: REFERENCE_DATA_STALE_TIME,
   })
 }
@@ -522,6 +530,36 @@ export function EmployeeCategorySelector({ value, onChange, id, includeAll = fal
       {(data ?? []).map((category) => (
         <option key={category.id} value={category.id}>
           {category.name}
+        </option>
+      ))}
+    </Select>
+  )
+}
+
+/**
+ * Plants, managed under Organization. The value is the plant's code, which is
+ * what an employee record holds. A current value no longer on the active list
+ * (a deactivated plant) stays selectable so editing does not clear it.
+ */
+export function PlantSelector({
+  value,
+  onChange,
+  id,
+  includeAll = false,
+  allLabel = 'All plants',
+  disabled,
+  currentName,
+}: SelectorProps & { currentName?: string | null }) {
+  const { data, isLoading } = usePlants()
+  const plants = data ?? []
+  const missing = value && !plants.some((plant) => plant.code === value)
+  return (
+    <Select id={id} value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled || isLoading}>
+      {includeAll ? <option value="">{allLabel}</option> : <option value="">Not set</option>}
+      {missing ? <option value={value}>{currentName ?? value}</option> : null}
+      {plants.map((plant) => (
+        <option key={plant.id} value={plant.code}>
+          {plant.name}
         </option>
       ))}
     </Select>

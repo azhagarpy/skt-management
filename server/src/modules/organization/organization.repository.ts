@@ -544,6 +544,105 @@ export async function deleteLocation(id: string, organizationId: string, db: Que
 }
 
 // ---------------------------------------------------------------------------
+// Plants
+// ---------------------------------------------------------------------------
+
+export interface PlantRow {
+  id: string
+  organization_id: string
+  name: string
+  code: string
+  address_line1: string | null
+  city: string | null
+  state: string | null
+  description: string | null
+  is_active: boolean
+  employee_count?: string
+}
+
+export async function listPlants(
+  organizationId: string,
+  filters: { search?: string; isActive?: boolean; includeCounts?: boolean },
+  db: Queryable = pool,
+): Promise<PlantRow[]> {
+  const conditions = ['p.organization_id = $1']
+  const params: unknown[] = [organizationId]
+
+  if (filters.search) {
+    params.push(`%${filters.search}%`)
+    conditions.push(`(p.name ILIKE $${params.length} OR p.code ILIKE $${params.length} OR p.city ILIKE $${params.length})`)
+  }
+  if (filters.isActive !== undefined) {
+    params.push(filters.isActive)
+    conditions.push(`p.is_active = $${params.length}`)
+  }
+
+  const countColumn = filters.includeCounts
+    ? `, (SELECT count(*) FROM employees e
+           WHERE e.organization_id = p.organization_id AND e.plant = p.code AND e.employment_status = 'ACTIVE')::text AS employee_count`
+    : ''
+
+  return queryRows<PlantRow>(
+    db,
+    `SELECT p.*${countColumn} FROM plants p WHERE ${conditions.join(' AND ')} ORDER BY p.name ASC`,
+    params,
+  )
+}
+
+export async function findPlant(id: string, organizationId: string, db: Queryable = pool): Promise<PlantRow | null> {
+  return queryOne<PlantRow>(db, 'SELECT * FROM plants WHERE id = $1 AND organization_id = $2', [id, organizationId])
+}
+
+export async function insertPlant(values: Record<string, unknown>, db: Queryable = pool): Promise<PlantRow> {
+  const row = await queryOne<PlantRow>(
+    db,
+    `INSERT INTO plants (organization_id, name, code, address_line1, city, state, description, is_active)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+     RETURNING *`,
+    [
+      values.organization_id,
+      values.name,
+      values.code,
+      values.address_line1 ?? null,
+      values.city ?? null,
+      values.state ?? null,
+      values.description ?? null,
+      values.is_active ?? true,
+    ],
+  )
+  return row as PlantRow
+}
+
+export async function updatePlant(
+  id: string,
+  organizationId: string,
+  updates: Record<string, unknown>,
+  db: Queryable = pool,
+): Promise<PlantRow | null> {
+  const { assignments, params } = buildUpdate(updates, 3)
+  if (assignments.length === 0) return findPlant(id, organizationId, db)
+  return queryOne<PlantRow>(
+    db,
+    `UPDATE plants SET ${assignments.join(', ')} WHERE id = $1 AND organization_id = $2 RETURNING *`,
+    [id, organizationId, ...params],
+  )
+}
+
+export async function countEmployeesAtPlant(organizationId: string, code: string, db: Queryable = pool): Promise<number> {
+  const row = await queryOne<{ count: string }>(
+    db,
+    'SELECT count(*)::text AS count FROM employees WHERE organization_id = $1 AND plant = $2',
+    [organizationId, code],
+  )
+  return Number(row?.count ?? 0)
+}
+
+export async function deletePlant(id: string, organizationId: string, db: Queryable = pool): Promise<boolean> {
+  const result = await db.query('DELETE FROM plants WHERE id = $1 AND organization_id = $2', [id, organizationId])
+  return (result.rowCount ?? 0) > 0
+}
+
+// ---------------------------------------------------------------------------
 // Employee categories
 // ---------------------------------------------------------------------------
 

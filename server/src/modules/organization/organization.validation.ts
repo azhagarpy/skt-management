@@ -106,6 +106,19 @@ export const locationSchema = z.object({
 
 export const updateLocationSchema = locationSchema.partial()
 
+/** A plant: a standalone list, not part of the department hierarchy. Employees refer to it by code. */
+export const plantSchema = z.object({
+  name: z.string().trim().min(2, 'Plant name is required').max(120),
+  code: codeSchema,
+  addressLine1: z.string().trim().max(200).nullish(),
+  city: z.string().trim().max(100).nullish(),
+  state: z.string().trim().max(100).nullish(),
+  description: z.string().trim().max(500).nullish(),
+  isActive: z.boolean().optional().default(true),
+})
+
+export const updatePlantSchema = plantSchema.partial()
+
 /** A category an administrator offers for employees; printed as the Designation on the Letter of Appointment. */
 export const employeeCategorySchema = z.object({
   name: z.string().trim().min(2, 'Category name is required').max(120),
@@ -150,6 +163,8 @@ export type DesignationInput = z.infer<typeof designationSchema>
 export type UpdateDesignationInput = z.infer<typeof updateDesignationSchema>
 export type LocationInput = z.infer<typeof locationSchema>
 export type UpdateLocationInput = z.infer<typeof updateLocationSchema>
+export type PlantInput = z.infer<typeof plantSchema>
+export type UpdatePlantInput = z.infer<typeof updatePlantSchema>
 export type EmployeeCategoryInput = z.infer<typeof employeeCategorySchema>
 export type UpdateEmployeeCategoryInput = z.infer<typeof updateEmployeeCategorySchema>
 export type ListQuery = z.infer<typeof listQuerySchema>

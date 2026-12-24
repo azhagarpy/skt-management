@@ -56,6 +56,7 @@ export interface EmployeeListRow extends EmployeeRow {
   department_name: string | null
   designation_name: string | null
   location_name: string | null
+  plant_name?: string | null
   supervisor_name: string | null
   manager_name: string | null
   user_email: string | null
@@ -77,7 +78,8 @@ const LIST_COLUMNS = `
   u.status AS user_status,
   t.name AS employee_type_name,
   t.code AS employee_type_code,
-  ec.name AS category_name
+  ec.name AS category_name,
+  pl.name AS plant_name
 `
 
 const LIST_JOINS = `
@@ -90,6 +92,7 @@ const LIST_JOINS = `
   LEFT JOIN users        u ON u.id = e.user_id
   LEFT JOIN employee_types t ON t.id = e.employee_type_id
   LEFT JOIN employee_categories ec ON ec.id = e.category_id
+  LEFT JOIN plants pl ON pl.organization_id = e.organization_id AND pl.code = e.plant
 `
 
 const SORTABLE_COLUMNS: Record<string, string> = {
@@ -210,10 +213,12 @@ export async function insertEmployee(values: Record<string, unknown>, db: Querya
        mobile_number, alternate_number, department_id, designation_id, location_id,
        supervisor_id, is_supervisor, employment_type, employment_status, salary_basis,
        employee_type_id, plant, skill_category, duties, overtime_rate_override_minor,
-       joining_date, confirmation_date, created_by, updated_by, manager_id, is_manager, category_id
+       joining_date, confirmation_date, created_by, updated_by, manager_id, is_manager, category_id,
+       notice_start_date
      ) VALUES (
        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-       $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $31, $32, $33, $34
+       $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $31, $32, $33, $34,
+       $35
      ) RETURNING *`,
     [
       values.organization_id,
@@ -250,6 +255,7 @@ export async function insertEmployee(values: Record<string, unknown>, db: Querya
       values.manager_id ?? null,
       values.is_manager ?? false,
       values.category_id ?? null,
+      values.notice_start_date ?? null,
     ],
   )
   return row as EmployeeRow

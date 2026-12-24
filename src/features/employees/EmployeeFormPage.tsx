@@ -16,6 +16,7 @@ import {
   DesignationSelector,
   LocationSelector,
   ManagerSelector,
+  PlantSelector,
   SupervisorSelector,
 } from '../../components/forms/selectors'
 import { ExitTaxDialog, type ExitTaxPreview } from '../tax/ExitTaxDialog'
@@ -28,7 +29,7 @@ import type { EmployeeDetail, EmploymentStatus, SentForApproval } from '../../ty
  * generated from the employee code.
  */
 
-const schema = z.object({
+const baseSchema = z.object({
   employeeCode: z
     .string()
     .trim()
@@ -56,15 +57,30 @@ const schema = z.object({
   employmentStatus: z.enum(['ACTIVE', 'INACTIVE', 'ON_NOTICE', 'RESIGNED', 'TERMINATED']),
   salaryBasis: z.enum(['MONTHLY', 'DAILY']),
   employeeTypeId: z.string().uuid('Choose a supply type'),
-  plant: z.enum(['ULTRATECH', 'ICL']).optional().or(z.literal('')),
+  plant: z.string().optional().or(z.literal('')),
   skillCategory: z.enum(['UNSKILLED', 'SEMI_SKILLED', 'SKILLED', 'HIGHLY_SKILLED']).optional().or(z.literal('')),
   categoryId: z.string().optional().or(z.literal('')),
   duties: z.string().trim().max(1000).optional().or(z.literal('')),
   overtimeRateOverride: z.string().optional().or(z.literal('')),
   joiningDate: z.string().min(1, 'A joining date is required'),
+  confirmationDate: z.string().optional().or(z.literal('')),
+  noticeStartDate: z.string().optional().or(z.literal('')),
   exitDate: z.string().optional().or(z.literal('')),
   userRole: z.enum(['SUPER_ADMIN', 'MANAGER', 'SUPERVISOR', 'EMPLOYEE']),
   temporaryPassword: z.string().min(10, 'Use at least 10 characters').max(128).optional().or(z.literal('')),
+})
+
+const schema = baseSchema.superRefine((values, ctx) => {
+  // ISO dates compare correctly as strings.
+  if (values.joiningDate && values.confirmationDate && values.confirmationDate < values.joiningDate) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['confirmationDate'], message: 'Cannot be before the joining date' })
+  }
+  if (values.joiningDate && values.noticeStartDate && values.noticeStartDate < values.joiningDate) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['noticeStartDate'], message: 'Cannot be before the joining date' })
+  }
+  if (values.noticeStartDate && values.exitDate && values.exitDate < values.noticeStartDate) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['exitDate'], message: 'Cannot be before the notice date' })
+  }
 })
 
 type FormValues = z.infer<typeof schema>
@@ -109,6 +125,8 @@ function toPayload(values: FormValues, isEdit: boolean): Record<string, unknown>
     duties: blank(values.duties),
     overtimeRateOverride: values.overtimeRateOverride ? Number(values.overtimeRateOverride) : null,
     joiningDate: values.joiningDate,
+    confirmationDate: blank(values.confirmationDate),
+    noticeStartDate: blank(values.noticeStartDate),
   }
 
   if (isEdit) {
@@ -178,6 +196,8 @@ export default function EmployeeFormPage() {
       categoryId: '',
       overtimeRateOverride: '',
       joiningDate: '',
+      confirmationDate: '',
+      noticeStartDate: '',
       exitDate: '',
       userRole: 'EMPLOYEE',
       temporaryPassword: '',
@@ -215,6 +235,8 @@ export default function EmployeeFormPage() {
       duties: existing.duties ?? '',
       overtimeRateOverride: existing.overtimeRateOverride !== null ? String(existing.overtimeRateOverride) : '',
       joiningDate: existing.joiningDate,
+      confirmationDate: existing.confirmationDate ?? '',
+      noticeStartDate: existing.noticeStartDate ?? '',
       exitDate: existing.exitDate ?? '',
       userRole: 'EMPLOYEE',
       temporaryPassword: '',
@@ -346,7 +368,7 @@ export default function EmployeeFormPage() {
         const fields = error.fieldErrors
         let matched = false
         for (const [field, message] of Object.entries(fields)) {
-          if (field in schema.shape) {
+          if (field in baseSchema.shape) {
             setError(field as keyof FormValues, { message })
             matched = true
           }
@@ -479,12 +501,13 @@ export default function EmployeeFormPage() {
               />
             </Field>
 
-            <Field label="Plant" htmlFor="plant">
-              <Select id="plant" {...register('plant')}>
-                <option value="">Not set</option>
-                <option value="ULTRATECH">Ultratech</option>
-                <option value="ICL">ICL</option>
-              </Select>
+            <Field label="Plant" htmlFor="plant" hint="Manage the list of plants under Organization.">
+              <PlantSelector
+                id="plant"
+                value={watch('plant') ?? ''}
+                currentName={existing?.plantName}
+                onChange={(next) => setValue('plant', next, { shouldDirty: true })}
+              />
             </Field>
 
             <Field
@@ -608,10 +631,29 @@ export default function EmployeeFormPage() {
               <Input id="joiningDate" type="date" {...register('joiningDate')} />
             </Field>
 
+            <Field
+              label="Confirmation date"
+              htmlFor="confirmationDate"
+              error={errors.confirmationDate?.message}
+              hint="The day the employee was confirmed after probation."
+            >
+              <Input id="confirmationDate" type="date" {...register('confirmationDate')} />
+            </Field>
+
+            <Field
+              label="Notice date"
+              htmlFor="noticeStartDate"
+              error={errors.noticeStartDate?.message}
+              hint="The day the employee's notice period started. Approving a resignation fills this in."
+            >
+              <Input id="noticeStartDate" type="date" {...register('noticeStartDate')} />
+            </Field>
+
             {isEdit ? (
               <Field
                 label="Exit date"
                 htmlFor="exitDate"
+                error={errors.exitDate?.message}
                 hint="Set this when the employee leaves. Their login stops working the day after it."
               >
                 <Input id="exitDate" type="date" {...register('exitDate')} />

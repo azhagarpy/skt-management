@@ -21,7 +21,7 @@ import {
   Tabs,
 } from '../../components/ui'
 import { DataTable, type Column } from '../../components/tables/DataTable'
-import type { Department, Designation, EmployeeCategory, EmployeeType, Location, OrganizationProfile } from '../../types/api'
+import type { Department, Designation, EmployeeCategory, EmployeeType, Location, OrganizationProfile, Plant } from '../../types/api'
 import { DepartmentSelector, DesignationSelector } from '../../components/forms/selectors'
 import {
   DEFAULT_THEME_COLOR,
@@ -53,6 +53,7 @@ export default function OrganizationPage() {
           { key: 'departments', label: 'Departments' },
           { key: 'designations', label: 'Sections' },
           { key: 'locations', label: 'Locations' },
+          { key: 'plants', label: 'Plants' },
           { key: 'employeeTypes', label: 'Supply types' },
           ...(can('employeeType.view') ? [{ key: 'categories', label: 'Categories' }] : []),
           ...(can('orgDocument.view') ? [{ key: 'documents', label: 'Documents' }] : []),
@@ -67,6 +68,7 @@ export default function OrganizationPage() {
       {tab === 'designations' ? <DesignationsTab canManage={can('designation.manage')} /> : null}
       {tab === 'employeeTypes' ? <EmployeeTypesTab canManage={can('employeeType.manage')} /> : null}
       {tab === 'locations' ? <LocationsTab canManage={can('location.manage')} /> : null}
+      {tab === 'plants' ? <PlantsTab canManage={can('location.manage')} /> : null}
       {tab === 'categories' ? <CategoriesTab canManage={can('employeeType.manage')} /> : null}
       {tab === 'documents' && can('orgDocument.view') ? (
         <OrganizationDocumentsTab canManage={can('orgDocument.manage')} />
@@ -834,6 +836,55 @@ function LocationsTab({ canManage }: { canManage: boolean }) {
           render: (row) => row.city ?? <span className="subtle">—</span>,
         },
       ]}
+    />
+  )
+}
+
+/** Plants: a standalone list (not part of the department hierarchy), offered on the employee form. */
+function PlantsTab({ canManage }: { canManage: boolean }) {
+  return (
+    <SimpleCrudTab<Plant>
+      title="Plants"
+      description="The plants employees work at. Each employee can be assigned one plant on their record."
+      endpoint="/plants"
+      queryKey="plants"
+      canManage={canManage}
+      extraDefaults={{ addressLine1: null, city: null, state: null, description: null }}
+      extraColumns={[
+        {
+          key: 'city',
+          header: 'City',
+          hideOnMobile: true,
+          render: (row) => row.city ?? <span className="subtle">—</span>,
+        },
+      ]}
+      renderExtraFields={(values, set) => {
+        // Blank inputs are sent as null so a cleared field is cleared on the server too.
+        const text = (key: string) => String(values[key] ?? '')
+        const update = (key: string, value: string) => set({ ...values, [key]: value.trim() === '' ? null : value })
+        return (
+          <>
+            <Field label="Address" htmlFor="entity-plant-address">
+              <Input id="entity-plant-address" value={text('addressLine1')} onChange={(event) => update('addressLine1', event.target.value)} />
+            </Field>
+            <div className="grid grid-2">
+              <Field label="City" htmlFor="entity-plant-city">
+                <Input id="entity-plant-city" value={text('city')} onChange={(event) => update('city', event.target.value)} />
+              </Field>
+              <Field label="State" htmlFor="entity-plant-state">
+                <Input id="entity-plant-state" value={text('state')} onChange={(event) => update('state', event.target.value)} />
+              </Field>
+            </div>
+            <Field label="Description" htmlFor="entity-plant-description">
+              <Input
+                id="entity-plant-description"
+                value={text('description')}
+                onChange={(event) => update('description', event.target.value)}
+              />
+            </Field>
+          </>
+        )
+      }}
     />
   )
 }

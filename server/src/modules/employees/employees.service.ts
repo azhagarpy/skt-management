@@ -185,6 +185,7 @@ export function presentEmployeeSummary(row: repository.EmployeeListRow) {
     employeeTypeName: row.employee_type_name,
     employeeTypeCode: row.employee_type_code,
     plant: row.plant,
+    plantName: row.plant_name ?? null,
     categoryId: row.category_id,
     categoryName: row.category_name,
     overtimeRateOverride: row.overtime_rate_override_minor === null ? null : toMajor(row.overtime_rate_override_minor),
@@ -465,9 +466,19 @@ async function assertReferencesExist(
     categoryId?: string | null
     supervisorId?: string | null
     managerId?: string | null
+    plant?: string | null
   },
   db: Queryable,
 ): Promise<void> {
+  if (input.plant) {
+    const plant = await queryOne<{ id: string }>(
+      db,
+      'SELECT id FROM plants WHERE organization_id = $1 AND code = $2',
+      [organizationId, input.plant],
+    )
+    if (!plant) throw ApiError.badRequest('The selected plant does not exist in this organization')
+  }
+
   const checks: { table: string; id: string | null | undefined; label: string }[] = [
     { table: 'departments', id: input.departmentId, label: 'Department' },
     { table: 'designations', id: input.designationId, label: 'Section' },
@@ -675,6 +686,7 @@ export async function createEmployee(auth: AuthContext, input: CreateEmployeeInp
         overtime_rate_override_minor: input.overtimeRateOverride == null ? null : toMinor(input.overtimeRateOverride),
         joining_date: input.joiningDate,
         confirmation_date: input.confirmationDate ?? null,
+        notice_start_date: input.noticeStartDate ?? null,
         created_by: auth.userId,
       },
       tx,

@@ -12,6 +12,7 @@ import type {
   EmployeeTypeInput,
   ListQuery,
   LocationInput,
+  PlantInput,
   SettingsUpsertInput,
   UpdateDepartmentInput,
   UpdateDesignationInput,
@@ -19,6 +20,7 @@ import type {
   UpdateEmployeeTypeInput,
   UpdateLocationInput,
   UpdateOrganizationInput,
+  UpdatePlantInput,
 } from './organization.validation.js'
 
 // ---------------------------------------------------------------------------
@@ -697,6 +699,123 @@ export async function deleteLocation(organizationId: string, id: string, context
     entityType: 'location',
     entityId: id,
     oldValues: presentLocation(existing),
+  })
+}
+
+// ---------------------------------------------------------------------------
+// Plants
+// ---------------------------------------------------------------------------
+
+export function presentPlant(row: repository.PlantRow) {
+  return {
+    id: row.id,
+    name: row.name,
+    code: row.code,
+    addressLine1: row.address_line1,
+    city: row.city,
+    state: row.state,
+    description: row.description,
+    isActive: row.is_active,
+    employeeCount: row.employee_count === undefined ? undefined : Number(row.employee_count),
+  }
+}
+
+/** A duplicate code is a mistake the user can fix, not a server error. */
+function isUniqueViolation(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: string }).code === '23505'
+}
+
+export async function listPlants(organizationId: string, filters: ListQuery) {
+  const rows = await repository.listPlants(organizationId, filters)
+  return rows.map(presentPlant)
+}
+
+export async function getPlant(organizationId: string, id: string) {
+  const row = await repository.findPlant(id, organizationId)
+  if (!row) throw ApiError.notFound('Plant')
+  return presentPlant(row)
+}
+
+export async function createPlant(organizationId: string, input: PlantInput, context: AuditContext) {
+  let row: repository.PlantRow
+  try {
+    row = await repository.insertPlant({
+      organization_id: organizationId,
+      name: input.name,
+      code: input.code,
+      address_line1: input.addressLine1 ?? null,
+      city: input.city ?? null,
+      state: input.state ?? null,
+      description: input.description ?? null,
+      is_active: input.isActive ?? true,
+    })
+  } catch (error) {
+    if (isUniqueViolation(error)) throw ApiError.conflict(`A plant with the code ${input.code} already exists`)
+    throw error
+  }
+
+  await recordAudit({
+    ...context,
+    action: 'PLANT_CREATED',
+    entityType: 'plant',
+    entityId: row.id,
+    newValues: presentPlant(row),
+  })
+  return presentPlant(row)
+}
+
+/** Changing a plant's code carries its employees with it (the link cascades). */
+export async function updatePlant(organizationId: string, id: string, input: UpdatePlantInput, context: AuditContext) {
+  const existing = await repository.findPlant(id, organizationId)
+  if (!existing) throw ApiError.notFound('Plant')
+
+  const updates = {
+    name: input.name,
+    code: input.code,
+    address_line1: input.addressLine1,
+    city: input.city,
+    state: input.state,
+    description: input.description,
+    is_active: input.isActive,
+  }
+
+  let updated: repository.PlantRow | null
+  try {
+    updated = await repository.updatePlant(id, organizationId, updates)
+  } catch (error) {
+    if (isUniqueViolation(error)) throw ApiError.conflict(`A plant with the code ${input.code} already exists`)
+    throw error
+  }
+  if (!updated) throw ApiError.notFound('Plant')
+
+  const diff = diffValues(existing as unknown as Record<string, unknown>, updates as Record<string, unknown>)
+  await recordAudit({
+    ...context,
+    action: 'PLANT_UPDATED',
+    entityType: 'plant',
+    entityId: id,
+    oldValues: diff.old,
+    newValues: diff.new,
+  })
+  return presentPlant(updated)
+}
+
+export async function deletePlant(organizationId: string, id: string, context: AuditContext) {
+  const existing = await repository.findPlant(id, organizationId)
+  if (!existing) throw ApiError.notFound('Plant')
+
+  const employeeCount = await repository.countEmployeesAtPlant(organizationId, existing.code)
+  if (employeeCount > 0) {
+    throw ApiError.businessRule(`This plant still has ${employeeCount} employee(s). Move them first, or deactivate it instead.`)
+  }
+
+  await repository.deletePlant(id, organizationId)
+  await recordAudit({
+    ...context,
+    action: 'PLANT_DELETED',
+    entityType: 'plant',
+    entityId: id,
+    oldValues: presentPlant(existing),
   })
 }
 

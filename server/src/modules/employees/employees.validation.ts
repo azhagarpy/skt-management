@@ -17,7 +17,14 @@ export const salaryBasisSchema = z.enum(['MONTHLY', 'DAILY'])
 export const roleSchema = z.enum(['SUPER_ADMIN', 'MANAGER', 'SUPERVISOR', 'EMPLOYEE'])
 /** The supply type is a managed row now, so the form sends its id. */
 export const employeeTypeIdSchema = z.string().uuid()
-export const plantSchema = z.enum(['ULTRATECH', 'ICL'])
+/** A plant's code. Plants are a managed list; the service checks the code exists. */
+export const plantSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .min(1)
+  .max(24)
+  .regex(/^[A-Z0-9_-]+$/, 'Choose a plant from the list')
 /** Skill classification printed on the statutory Letter of Appointment. */
 export const skillCategorySchema = z.enum(['UNSKILLED', 'SEMI_SKILLED', 'SKILLED', 'HIGHLY_SKILLED'])
 /** Rupees per overtime hour, overriding the org's default PSR rate for this employee. */
@@ -80,6 +87,7 @@ export const createEmployeeSchema = z
 
     joiningDate: isoDateSchema,
     confirmationDate: isoDateSchema.nullish(),
+    noticeStartDate: isoDateSchema.nullish(),
 
     address: addressSchema.nullish(),
     emergencyContact: emergencyContactSchema.nullish(),
@@ -94,6 +102,13 @@ export const createEmployeeSchema = z
         code: z.ZodIssueCode.custom,
         path: ['dateOfBirth'],
         message: 'Date of birth must be before the joining date',
+      })
+    }
+    if (value.noticeStartDate && value.noticeStartDate < value.joiningDate) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['noticeStartDate'],
+        message: 'Notice date cannot be before the joining date',
       })
     }
     if (value.confirmationDate && value.confirmationDate < value.joiningDate) {

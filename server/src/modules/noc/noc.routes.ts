@@ -8,6 +8,7 @@ import { auditContextFrom } from '../audit/audit.service.js'
 import { PERMISSIONS } from '../auth/permissions.js'
 import * as service from './noc.service.js'
 import { attachmentDisposition } from '../../utils/files.js'
+import { ApiError } from '../../utils/api-error.js'
 
 function sendCertificate(res: Response, file: { buffer: Buffer; filename: string; mimeType: string }): void {
   res.setHeader('Content-Type', file.mimeType)
@@ -20,6 +21,16 @@ function sendCertificate(res: Response, file: { buffer: Buffer; filename: string
 
 export const nocRouter = Router()
 nocRouter.use(authenticate)
+
+/** The caller's own NOC, available once their resignation is approved. */
+nocRouter.get(
+  '/mine',
+  asyncHandler(async (req, res) => {
+    const auth = requireAuth(req)
+    if (!auth.employeeId) throw ApiError.businessRule('Your user account is not linked to an employee record')
+    sendCertificate(res, await service.generateNoc(auth, auth.employeeId, undefined, auditContextFrom(req), 'self'))
+  }),
+)
 
 /** A No Objection Certificate as a PDF, streamed and never linked to directly. */
 nocRouter.get(
@@ -43,6 +54,16 @@ nocRouter.get(
 
 export const experienceCertificateRouter = Router()
 experienceCertificateRouter.use(authenticate)
+
+/** The caller's own Experience Certificate, under the same rule as their NOC. */
+experienceCertificateRouter.get(
+  '/mine',
+  asyncHandler(async (req, res) => {
+    const auth = requireAuth(req)
+    if (!auth.employeeId) throw ApiError.businessRule('Your user account is not linked to an employee record')
+    sendCertificate(res, await service.generateExperienceCertificate(auth, auth.employeeId, auditContextFrom(req), 'self'))
+  }),
+)
 
 /** An Experience Certificate as a PDF, under the same rules as the NOC. */
 experienceCertificateRouter.get(

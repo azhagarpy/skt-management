@@ -38,6 +38,7 @@ import {
   StatTile,
   StatusBadge,
 } from '../../components/ui'
+import ResignationsPanel from '../resignations/ResignationsPanel'
 import type {
   DashboardData,
   EmployeeDashboard,
@@ -77,6 +78,7 @@ export default function DashboardPage() {
       ) : (
         <TeamDashboard data={data} />
       )}
+      <ResignationsPanel />
     </div>
   )
 }
