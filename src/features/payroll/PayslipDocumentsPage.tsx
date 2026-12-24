@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Award, Check, Download, FileDown, FileSignature, ScrollText } from 'lucide-react'
-import { Link } from 'react-router-dom'
-import { download, get, post } from '../../lib/api'
+import { Award, FileDown, FileSignature, ScrollText } from 'lucide-react'
+import { download, get } from '../../lib/api'
 import { formatCurrency } from '../../lib/format'
 import { useToast } from '../../app/providers/ToastProvider'
-import { Badge, Button, Card, Field, Input, PageHeader, Select, Spinner, StatusBadge } from '../../components/ui'
+import { Badge, Button, Card, Field, Input, PageHeader, Select, Spinner } from '../../components/ui'
 import { DocumentUploader, EmployeeSelector } from '../../components/forms/selectors'
-import type { EmployeeDocument, EmployeeSummary } from '../../types/api'
+import { useAuth } from '../../app/providers/AuthProvider'
+import ResignationsPanel from '../resignations/ResignationsPanel'
+import type { EmployeeSummary, Resignation } from '../../types/api'
 
 /**
  * Payslips, No Objection and Experience Certificates and Letters of
@@ -16,8 +17,9 @@ import type { EmployeeDocument, EmployeeSummary } from '../../types/api'
  * Payslips come as a single PDF with a page per month over the chosen range;
  * only months whose payroll has been approved are offered. Neither the NOC nor
  * the appointment letter is tied to a month - both are generated from the
- * employee's current record. The two certificates need the employee's
- * relieving letter on file and verified, which can be done here too.
+ * employee's current record. The two certificates are issued only once the
+ * employee's resignation letter has been verified by their supervisor and
+ * manager and approved by an administrator.
  */
 
 interface PayslipMonth {
@@ -89,27 +91,25 @@ export default function PayslipDocumentsPage() {
     onError: (error: Error) => toast.error('Could not create the certificate', error.message),
   })
 
-  // Newest first: the latest relieving letter is the one that counts.
-  const lettersQuery = useQuery({
-    queryKey: ['employee', employeeId, 'relieving-letter'],
-    queryFn: () => get<EmployeeDocument[]>(`/employees/${employeeId}/documents`, { category: 'RELIEVING_LETTER' }),
+  // The certificates follow the resignation: only an approved one unlocks them.
+  const { can } = useAuth()
+  const resignationsQuery = useQuery({
+    queryKey: ['resignations', employeeId, 'all'],
+    queryFn: () => get<Resignation[]>('/resignations', { status: 'all', limit: 50, employeeId }),
     enabled: Boolean(employeeId),
   })
-  const letter = lettersQuery.data?.[0]
-  const letterVerified = letter?.verificationStatus === 'VERIFIED'
-  const refreshLetter = (): void => void queryClient.invalidateQueries({ queryKey: ['employee', employeeId] })
-
-  const verifyLetterMutation = useMutation({
-    mutationFn: (documentId: string) =>
-      post(`/employees/${employeeId}/documents/${documentId}/verify`, { status: 'VERIFIED' }),
-    onSuccess: () => {
-      toast.success('Relieving letter verified')
-      refreshLetter()
-    },
-    onError: (error: Error) => toast.error('Could not verify the letter', error.message),
-  })
-  const certificateHint = letterVerified ? null : (
-    <p className="field-message">Available once the relieving letter is uploaded and verified.</p>
+  const resignations = resignationsQuery.data ?? []
+  const approved = resignations.some((item) => item.status === 'APPROVED')
+  const inProgress = resignations.some((item) => item.stage !== null)
+  const canStartResignation = can('employee.update') || can('employee.update.team')
+  const refreshResignations = (): void => {
+    void queryClient.invalidateQueries({ queryKey: ['resignations'] })
+    void queryClient.invalidateQueries({ queryKey: ['employee', employeeId] })
+  }
+  const certificateHint = approved ? null : (
+    <p className="field-message">
+      Available once the employee's resignation letter is verified by their supervisor and manager and approved by an admin.
+    </p>
   )
 
   const appointmentMutation = useMutation({
@@ -145,57 +145,36 @@ export default function PayslipDocumentsPage() {
       </Card>
 
       {employeeId ? (
-        <Card
-          title="Relieving letter"
-          description="Needed on file and verified before a No Objection Certificate or Experience Certificate is issued."
-          actions={
-            lettersQuery.isLoading ? null : letter ? (
-              <StatusBadge status={letter.verificationStatus} />
-            ) : (
-              <Badge tone="warning">Not uploaded</Badge>
-            )
-          }
-        >
-          {letter ? (
-            <div className="row" style={{ alignItems: 'center', gap: '0.5rem' }}>
-              <span>{letter.title}</span>
-              <Button
-                variant="secondary"
-                size="sm"
-                icon={<Download size={14} />}
-                onClick={() =>
-                  void download(`/employees/${employeeId}/documents/${letter.id}/file`, letter.originalFilename).catch(
-                    (error: unknown) =>
-                      toast.error('Could not download the letter', error instanceof Error ? error.message : undefined),
-                  )
-                }
-              >
-                Download
-              </Button>
-              {letterVerified ? null : (
-                <Button
-                  size="sm"
-                  icon={<Check size={14} />}
-                  loading={verifyLetterMutation.isPending}
-                  onClick={() => verifyLetterMutation.mutate(letter.id)}
-                >
-                  Verify
-                </Button>
-              )}
-              <Link to={`/employees/${employeeId}`}>Open profile</Link>
-            </div>
-          ) : null}
-          {lettersQuery.isSuccess && !letterVerified ? (
-            <div style={{ marginTop: letter ? '1rem' : 0 }}>
+        resignations.length > 0 ? (
+          <ResignationsPanel employeeId={employeeId} />
+        ) : (
+          <Card
+            title="Resignation"
+            description="The certificates are issued once a resignation letter is verified by the supervisor and manager and approved by an admin."
+            actions={resignationsQuery.isLoading ? null : <Badge tone="warning">No resignation letter</Badge>}
+          >
+            {resignationsQuery.isLoading ? <Spinner /> : null}
+            {resignationsQuery.isSuccess && canStartResignation ? (
               <DocumentUploader
                 key={employeeId}
                 employeeId={employeeId}
-                category="RELIEVING_LETTER"
-                label={letter ? 'Upload a new letter' : 'Upload relieving letter'}
-                onUploaded={refreshLetter}
+                category="RESIGNATION_LETTER"
+                label="Upload resignation letter"
+                onUploaded={refreshResignations}
               />
-            </div>
-          ) : null}
+            ) : null}
+          </Card>
+        )
+      ) : null}
+      {employeeId && resignations.length > 0 && !inProgress && !approved && canStartResignation ? (
+        <Card title="New resignation letter" description="The last letter was rejected or withdrawn. Uploading a new one starts again.">
+          <DocumentUploader
+            key={`${employeeId}-again`}
+            employeeId={employeeId}
+            category="RESIGNATION_LETTER"
+            label="Upload resignation letter"
+            onUploaded={refreshResignations}
+          />
         </Card>
       ) : null}
 
@@ -279,7 +258,7 @@ export default function PayslipDocumentsPage() {
                 <Button
                   icon={<ScrollText size={15} />}
                   loading={nocMutation.isPending}
-                  disabled={!letterVerified}
+                  disabled={!approved}
                   onClick={() => nocMutation.mutate()}
                 >
                   Download NOC
@@ -302,7 +281,7 @@ export default function PayslipDocumentsPage() {
                 <Button
                   icon={<Award size={15} />}
                   loading={experienceMutation.isPending}
-                  disabled={!letterVerified}
+                  disabled={!approved}
                   onClick={() => experienceMutation.mutate()}
                 >
                   Download experience certificate

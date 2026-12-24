@@ -232,7 +232,7 @@ export function IdentitySection({ employeeId, editable }: { employeeId: string; 
       <ResignationsPanel employeeId={employeeId} />
       <Card
         title="Relieving letter"
-        description="Required from every employee. A No Objection Certificate or Experience Certificate is issued only once it is uploaded and verified."
+        description="The relieving letter from the employee's previous employer, kept on file. It is not part of the resignation: the NOC and Experience Certificate follow an approved resignation letter."
         actions={
           relievingLetter ? (
             <StatusBadge status={relievingLetter.verificationStatus} />

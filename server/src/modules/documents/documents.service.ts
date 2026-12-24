@@ -370,26 +370,6 @@ export async function deleteDocument(
   })
 }
 
-/**
- * A certificate is issued on the strength of the relieving letter, so there
- * must be one and it must be verified. A newer upload replaces the last: until
- * it is verified too, no certificate is issued.
- */
-export async function assertRelievingLetterVerified(employeeId: string, db: Queryable = pool): Promise<void> {
-  const letters = await repository.listDocuments(employeeId, { category: 'RELIEVING_LETTER' }, db)
-  const latest = letters[0]
-  if (!latest) {
-    throw ApiError.businessRule("Upload the employee's relieving letter first. A certificate needs it on file and verified.")
-  }
-  if (latest.verification_status !== 'VERIFIED') {
-    throw ApiError.businessRule(
-      latest.verification_status === 'REJECTED'
-        ? 'The relieving letter was rejected. Upload a new one and have it verified first.'
-        : 'The relieving letter has not been verified yet. Verify it first.',
-    )
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Identity and financial sections
 // ---------------------------------------------------------------------------

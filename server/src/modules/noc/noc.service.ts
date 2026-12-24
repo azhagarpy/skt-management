@@ -6,7 +6,6 @@ import { recordAudit, type AuditContext } from '../audit/audit.service.js'
 import { PERMISSIONS } from '../auth/permissions.js'
 import { assertCanManageEmployee, resolveScope } from '../employees/employee-access.js'
 import type { AuthContext } from '../../types/express.js'
-import { assertRelievingLetterVerified } from '../documents/documents.service.js'
 import { hasApprovedResignation } from '../resignations/resignations.service.js'
 import { renderExperienceCertificatePdf, renderNocPdf, type NocData } from './noc-pdf.js'
 
@@ -35,11 +34,12 @@ export function cleanPurpose(value: string | undefined | null): string | null {
 /**
  * What both certificates print.
  *
- * Staff: the caller must be an administrator, or the employee's supervisor or
- * manager, and the employee must have an approved resignation or a relieving
- * letter on file and verified.
+ * Either certificate is issued only once the employee's resignation letter has
+ * been verified by their supervisor and manager and approved by an
+ * administrator, with the notice and exit dates set along the way.
  *
- * Self: an employee downloads their own once their resignation is approved.
+ * Staff: the caller must be an administrator, or the employee's supervisor or
+ * manager. Self: the employee downloads their own.
  */
 async function loadCertificate(
   auth: AuthContext,
@@ -49,7 +49,9 @@ async function loadCertificate(
   if (mode === 'self') {
     if (!auth.employeeId || auth.employeeId !== employeeId) throw ApiError.forbidden('You can only download your own certificates')
     if (!(await hasApprovedResignation(employeeId))) {
-      throw ApiError.businessRule('Your certificates are available once your resignation has been approved')
+      throw ApiError.businessRule(
+        'Your certificates are available once your resignation letter has been verified by your supervisor and manager and approved by an administrator',
+      )
     }
   } else {
     // A letter issued in the company's name: a supervisor may issue one for their
@@ -71,7 +73,11 @@ async function loadCertificate(
     [employeeId, auth.organizationId],
   )
   if (!employee) throw ApiError.notFound('Employee')
-  if (mode === 'staff' && !(await hasApprovedResignation(employeeId))) await assertRelievingLetterVerified(employeeId)
+  if (mode === 'staff' && !(await hasApprovedResignation(employeeId))) {
+    throw ApiError.businessRule(
+      'A certificate is issued only once the employee’s resignation letter has been verified by their supervisor and manager and approved by an administrator',
+    )
+  }
 
   const letterhead = await loadLetterhead(auth.organizationId)
   const name = [employee.first_name, employee.middle_name, employee.last_name].filter(Boolean).join(' ').replace(/\s+/g, ' ')
