@@ -7,6 +7,7 @@ import { useAuth } from '../../app/providers/AuthProvider'
 import { useToast } from '../../app/providers/ToastProvider'
 import { Badge, Button, Card, ErrorState, Field, Input, Modal, Select, Spinner, Textarea, type BadgeTone } from '../../components/ui'
 import { EmployeeSelector } from '../../components/forms/selectors'
+import { ExitTaxDialog, type ExitTaxPreview } from '../tax/ExitTaxDialog'
 import type { Resignation, ResignationStatus, ResignationStep } from '../../types/api'
 
 /**
@@ -427,8 +428,10 @@ const WITH_DATES: Action[] = ['verify', 'approve', 'dates']
 
 function ActionDialog({ action, resignation, onClose }: { action: Action; resignation: Resignation; onClose: () => void }) {
   const toast = useToast()
+  const { can } = useAuth()
   const refresh = useRefreshResignations()
   const text = ACTION_TEXT[action]
+  const [exitTax, setExitTax] = useState<ExitTaxPreview | null>(null)
   const withDates = WITH_DATES.includes(action)
   const [comment, setComment] = useState('')
   // The supervisor starts from the letter: notice from its date, exit on the day the employee asked for.
@@ -444,6 +447,22 @@ function ActionDialog({ action, resignation, onClose }: { action: Action; resign
     onSuccess: async (response) => {
       toast.success(text.done, STATUS[response.data.status].label)
       await refresh()
+      // Approval writes the exit date, so offer to take the half-year's P.Tax
+      // from the final salary, as saving an exit date on the employee form does.
+      if (action === 'approve' && response.data.status === 'APPROVED' && (can('tax.manage') || can('tax.manage.team'))) {
+        try {
+          const preview = await get<ExitTaxPreview>(`/tax/exit-deductions/${resignation.employeeId}`)
+          if (!preview.existing) {
+            setExitTax(preview)
+            return
+          }
+        } catch (previewError) {
+          toast.error(
+            'The resignation was approved, but P.Tax on exit could not be checked',
+            previewError instanceof Error ? previewError.message : undefined,
+          )
+        }
+      }
       onClose()
     },
     onError: (error: Error) => toast.error('Could not save', error.message),
@@ -461,6 +480,8 @@ function ActionDialog({ action, resignation, onClose }: { action: Action; resign
     resignation.stage === 'SUPERVISOR' && resignation.managerName
       ? `After you verify, it goes to ${resignation.managerName} (manager), then to an admin. It is read-only to you from then on.`
       : 'After you verify, it goes to an admin for approval. It is read-only to you from then on.'
+
+  if (exitTax) return <ExitTaxDialog preview={exitTax} onDone={onClose} />
 
   return (
     <Modal
