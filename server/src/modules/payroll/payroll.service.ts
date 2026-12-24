@@ -29,7 +29,8 @@ import * as overtimeRepository from '../overtime/overtime.repository.js'
 import { listTaxDeductionsForPeriod } from '../tax/tax.module.js'
 import { loadSlabs } from '../tax/tax-report.js'
 import { priorHalfYearWages, recordExitTaxCalculated } from '../tax/tax-on-exit.js'
-import { listLwfForPeriod } from '../lwf/lwf.module.js'
+import { listLwfForPeriod, recordLwfDeducted } from '../lwf/lwf.module.js'
+import { holidayQualifiedOn, isHolidayQualified } from './holiday-qualification.js'
 import { notifyRole, notifyUserForEmployee } from '../notifications/notifications.service.js'
 import type { AuthContext } from '../../types/express.js'
 import * as repository from './payroll.repository.js'
@@ -100,7 +101,9 @@ export function indexLeavePaid(
 
 /**
  * One employee's days as the calculator reads them, with each holiday lost to
- * the sandwich rule flagged (forfeitedHolidayDates). `dates` must be
+ * the sandwich rule flagged (forfeitedHolidayDates), and each holiday before
+ * the employee qualified for holiday pay flagged too (holiday-qualification.ts;
+ * leave `holiday_qualified_on` out to skip that rule). `dates` must be
  * consecutive and should reach a few days beyond the dates that matter, so a
  * holiday at either edge is judged by the days around it.
  */
@@ -113,6 +116,8 @@ export function employeeDays(
     location_id: string | null
     joining_date: IsoDate
     exit_date: IsoDate | null
+    /** The 30th day present since joining; null before it; undefined to skip the rule. */
+    holiday_qualified_on?: IsoDate | null
   },
   attendanceByDate: Map<IsoDate, { status: string }>,
   leavePaidByDate: Map<IsoDate, boolean>,
@@ -134,6 +139,9 @@ export function employeeDays(
     const leaveIsPaid =
       status === 'ON_LEAVE' || status === 'HALF_DAY_LEAVE' ? (leavePaidByDate.get(date) ?? false) : null
 
+    const notQualified =
+      calendarDay.kind === 'HOLIDAY' && !isHolidayQualified(date, employee.holiday_qualified_on)
+
     return {
       date,
       dayKind: calendarDay.kind,
@@ -143,6 +151,7 @@ export function employeeDays(
       holidayExtraPay: calendarDay.holidayExtraPay,
       holidayName: calendarDay.holidayName,
       paidOff: calendarDay.isPaidOff,
+      ...(notQualified ? { holidayNotQualified: true } : {}),
     }
   })
 
@@ -550,7 +559,7 @@ export async function calculateRun(
       // applied and drop out, so every other recalculation would lose them.
       await repository.clearAppliedAdjustmentsForRun(runId, tx)
 
-      const [calendar, attendanceRows, leaveRows, assignments, taxDeductions, lwfContributions, adjustments, overtimeByEmployee] =
+      const [calendar, attendanceRows, leaveRows, assignments, taxDeductions, lwfContributions, qualifiedOn, adjustments, overtimeByEmployee] =
         await Promise.all([
           buildCalendarContext(auth.organizationId, contextStart, contextEnd, tx),
           attendanceRepository.listAttendanceForEmployees(employeeIds, contextStart, contextEnd, tx),
@@ -558,6 +567,7 @@ export async function calculateRun(
           salaryRepository.findAssignmentsOverlapping(employeeIds, periodStart, periodEnd, tx),
           listTaxDeductionsForPeriod(employeeIds, run.year, run.month, tx),
           listLwfForPeriod(employeeIds, run.year, run.month, tx),
+          holidayQualifiedOn(auth.organizationId, employeeIds, tx),
           repository.listPendingAdjustments(auth.organizationId, run.year, run.month, employeeIds, tx),
           overtimeRepository.sumOvertimeHoursByRate(employeeIds, periodStart, periodEnd, tx),
         ])
@@ -701,7 +711,7 @@ export async function calculateRun(
         const days = employeeDays(
           contextDates,
           calendar,
-          employee,
+          { ...employee, holiday_qualified_on: qualifiedOn.get(employee.id) ?? null },
           attendanceByEmployee.get(employee.id) ?? new Map(),
           leavePaidByEmployeeDate.get(employee.id) ?? new Map(),
           policy,
@@ -893,6 +903,8 @@ export async function calculateRun(
             tx,
           )
         }
+
+        if (result.lwf) await recordLwfDeducted(result.lwf.id, result.lwf.deducted, tx)
 
         for (const adjustment of employeeAdjustments) {
           appliedAdjustmentIds.push(adjustment.id)

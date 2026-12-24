@@ -57,11 +57,14 @@ export default function LwfPage() {
 
   const rows = data ?? []
   const years = Array.from({ length: 5 }, (_, index) => now.getFullYear() + 1 - index)
-  const totals = rows.reduce(
+  // One payroll did not deduct (not present a day that month) owes nothing.
+  const due = rows.filter((row) => row.deducted !== false)
+  const totals = due.reduce(
     (sum, row) => ({ employee: sum.employee + row.employeeAmount, employer: sum.employer + row.employerAmount }),
     { employee: 0, employer: 0 },
   )
-  const pendingCount = rows.filter((row) => row.status === 'PENDING').length
+  const pendingCount = due.filter((row) => row.status === 'PENDING').length
+  const notDeductedCount = rows.length - due.length
 
   const downloadProof = async (row: LwfContribution): Promise<void> => {
     try {
@@ -95,7 +98,12 @@ export default function LwfPage() {
       key: 'status',
       header: 'Status',
       render: (row) =>
-        row.status === 'PAID' ? (
+        row.deducted === false ? (
+          <div>
+            <Badge tone="neutral">Not deducted</Badge>
+            <p className="subtle">Not present that month</p>
+          </div>
+        ) : row.status === 'PAID' ? (
           <div>
             <Badge tone="success">Paid</Badge>
             <p className="subtle">
@@ -103,7 +111,10 @@ export default function LwfPage() {
             </p>
           </div>
         ) : (
-          <Badge tone="neutral">Pending</Badge>
+          <div>
+            <Badge tone="warning">Pending</Badge>
+            <p className="subtle">{row.deducted ? 'Deducted in payroll' : 'Payroll not calculated yet'}</p>
+          </div>
         ),
     },
     {
@@ -119,9 +130,11 @@ export default function LwfPage() {
           ) : null}
           {canManage && row.status === 'PENDING' ? (
             <>
-              <Button size="sm" variant="secondary" onClick={() => setMarkPaidTarget(row)}>
-                Mark paid
-              </Button>
+              {row.deducted === false ? null : (
+                <Button size="sm" variant="secondary" onClick={() => setMarkPaidTarget(row)}>
+                  Mark paid
+                </Button>
+              )}
               <Button size="sm" variant="ghost" icon={<Trash2 size={13} />} onClick={() => setDeleteTarget(row)}>
                 Remove
               </Button>
@@ -136,13 +149,18 @@ export default function LwfPage() {
     <div className="page">
       <PageHeader
         title="Labour Welfare Fund"
-        description="A yearly contribution: a fixed amount from the employee, deducted through payroll, plus a matching amount from the employer that is tracked here only."
+        description="A yearly contribution: a fixed amount from the employee, deducted through payroll from anyone present at least one day that month, plus a matching amount from the employer that is tracked here only."
       />
 
       {canManage ? <GenerateCard years={years} /> : null}
 
       <div className="grid grid-4">
-        <StatTile label="Rows" value={rows.length} tone="info" />
+        <StatTile
+          label="Rows"
+          value={due.length}
+          sublabel={notDeductedCount > 0 ? `${notDeductedCount} not deducted (not present)` : undefined}
+          tone="info"
+        />
         <StatTile label="Employee share" value={formatCurrency(totals.employee)} tone="accent" />
         <StatTile label="Employer share" value={formatCurrency(totals.employer)} tone="accent" />
         <StatTile label="Pending" value={pendingCount} tone="warning" />
@@ -235,7 +253,7 @@ function GenerateCard({ years }: { years: number[] }) {
   return (
     <Card
       title="Generate for a year"
-      description="Adds one row for every active employee who doesn't already have one for that year. Existing rows (including anything already paid) are left untouched."
+      description="Adds one row for everyone that payroll month pays (including those leaving in it) who doesn't already have one for that year. Payroll deducts it only from those present at least one day of the month. Existing rows (including anything already paid) are left untouched."
     >
       <div className="stack">
         <div className="grid grid-3">

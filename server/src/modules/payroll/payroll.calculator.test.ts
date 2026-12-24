@@ -755,6 +755,26 @@ describe('calculatePayrollItem - PF and ESI', () => {
       expect(earning(result, 'HOLIDAY_WORK')).toBeUndefined()
     })
 
+    describe('before the 30th day present since joining', () => {
+      const notQualified = (status: DayInput['status']): Partial<Record<IsoDate, Partial<DayInput>>> => ({
+        [HOLIDAY]: { dayKind: 'HOLIDAY', status, holidayExtraPay: true, holidayNotQualified: true },
+      })
+
+      it('pays a worked holiday as the day worked, without the extra pay', () => {
+        const result = calculatePayrollItem(baseInput({ days: septemberDays(notQualified('PRESENT')) }))
+        expect(earning(result, 'HOLIDAY_WORK')).toBeUndefined()
+        expect(toMajor(result.grossEarningsMinor)).toBe(42_000)
+      })
+
+      it('does not pay a holiday rested on, nor count it among the paid holidays', () => {
+        const result = calculatePayrollItem(baseInput({ days: septemberDays(notQualified('HOLIDAY')) }))
+        // 42,000 for 30 days, less the 1,400 of the unpaid holiday.
+        expect(toMajor(result.grossEarningsMinor)).toBe(40_600)
+        expect(result.attendance.holidayDays).toBe(0)
+        expect(result.attendance.paidDays).toBe(29)
+      })
+    })
+
     it('pays each worked holiday once, and nothing for a holiday before the employee joined', () => {
       const worked = {
         ...holidayDay('PRESENT'),
@@ -961,11 +981,29 @@ describe('calculatePayrollItem - deductions and credits', () => {
     expect(toMajor(line?.amountMinor ?? 0)).toBe(20)
     expect(toMajor(result.totalDeductionsMinor)).toBe(20)
     expect(toMajor(result.netSalaryMinor)).toBe(toMajor(result.grossEarningsMinor) - 20)
+    expect(result.lwf).toEqual({ id: 'lwf-1', deducted: true })
   })
 
   it('deducts nothing when no Labour Welfare Fund contribution is due for the month', () => {
     const result = calculatePayrollItem(baseInput())
     expect(result.components.find((entry) => entry.code === 'LWF_EMPLOYEE')).toBeUndefined()
+    expect(result.lwf).toBeNull()
+  })
+
+  it('deducts the Labour Welfare Fund only from someone present at least one day', () => {
+    const lwf = { id: 'lwf-1', amountMinor: toMinor(20), note: 'Labour Welfare Fund for 2026' }
+    const absentAll = septemberDays(
+      Object.fromEntries(datesInMonth(2026, 9).map((date) => [date, { status: 'ABSENT' as const }])),
+    )
+    const none = calculatePayrollItem(baseInput({ lwf, days: absentAll }))
+    expect(none.components.find((entry) => entry.code === 'LWF_EMPLOYEE')).toBeUndefined()
+    expect(none.lwf).toEqual({ id: 'lwf-1', deducted: false })
+
+    const oneDay = calculatePayrollItem(
+      baseInput({ lwf, days: absentAll.map((day) => (day.date === '2026-09-10' ? { ...day, status: 'PRESENT' } : day)) }),
+    )
+    expect(toMajor(oneDay.components.find((entry) => entry.code === 'LWF_EMPLOYEE')?.amountMinor ?? 0)).toBe(20)
+    expect(oneDay.lwf).toEqual({ id: 'lwf-1', deducted: true })
   })
 
   it('keeps overtime pay out of gross and the PF and ESI wage base', () => {

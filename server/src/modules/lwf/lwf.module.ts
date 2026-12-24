@@ -24,6 +24,7 @@ import {
   type EmployeeScope,
 } from '../employees/employee-access.js'
 import type { AuthContext } from '../../types/express.js'
+import { payCycleFor, PAYROLL_CYCLE_CUTOFF_DAY, type IsoDate } from '../../utils/dates.js'
 
 /**
  * Labour Welfare Fund.
@@ -35,10 +36,13 @@ import type { AuthContext } from '../../types/express.js'
  * whole point of this module is remembering what must be remitted to the
  * government and whether that has happened yet.
  *
- * An admin generates one row per active employee for a year in one action,
- * choosing the payroll month the employee's share comes out of pay. Payroll
- * then reads whatever rows exist for that month exactly like it reads tax
- * deductions. Once the org has actually paid the government, marking a row
+ * An admin generates one row for each employee that month's payroll pays (those
+ * leaving inside it included) for a year in one action, choosing the payroll
+ * month the employee's share comes out of pay. Payroll then reads whatever rows
+ * exist for that month exactly like it reads tax deductions, deducts the share
+ * only from someone present at least one day of the month, and records here
+ * whether it did (`deducted`). One who was not present owes nothing that year,
+ * and nothing is remitted for them. Once the org has actually paid the government, marking a row
  * PAID (with a reference number and, optionally, a proof document) is a
  * separate, manual step - nothing here talks to a government system.
  */
@@ -53,6 +57,8 @@ export interface LwfRow {
   employer_amount: string
   payroll_year: number
   payroll_month: number
+  /** Whether payroll took the employee's share; null until that month is calculated. */
+  deducted: boolean | null
   status: 'PENDING' | 'PAID'
   paid_on: string | null
   reference_number: string | null
@@ -78,6 +84,25 @@ export async function listLwfForPeriod(
       WHERE employee_id = ANY($1::uuid[]) AND payroll_year = $2 AND payroll_month = $3`,
     [employeeIds, year, month],
   )
+}
+
+/** Payroll records whether it deducted the share: only from someone present at least one day. */
+export async function recordLwfDeducted(id: string, deducted: boolean, db: Queryable = pool): Promise<void> {
+  await db.query(`UPDATE lwf_contributions SET deducted = $2 WHERE id = $1 AND deducted IS DISTINCT FROM $2`, [id, deducted])
+}
+
+/** The dates a payroll month covers: its run's, or the standard cycle before the run exists. */
+async function payrollPeriod(
+  organizationId: string,
+  year: number,
+  month: number,
+): Promise<{ start: IsoDate; end: IsoDate }> {
+  const run = await queryOne<{ period_start: IsoDate; period_end: IsoDate }>(
+    pool,
+    `SELECT period_start, period_end FROM payroll_runs WHERE organization_id = $1 AND year = $2 AND month = $3`,
+    [organizationId, year, month],
+  )
+  return run ? { start: run.period_start, end: run.period_end } : payCycleFor(year, month, PAYROLL_CYCLE_CUTOFF_DAY)
 }
 
 /** A month that payroll has approved or locked can no longer take a new deduction. */
@@ -122,6 +147,7 @@ function presentLwf(row: LwfRow) {
     totalAmount: Number(row.employee_amount) + Number(row.employer_amount),
     payrollYear: row.payroll_year,
     payrollMonth: row.payroll_month,
+    deducted: row.deducted,
     status: row.status,
     paidOn: row.paid_on,
     referenceNumber: row.reference_number,
@@ -217,8 +243,9 @@ lwfRouter.get(
 )
 
 /**
- * Generates one row per active employee for the chosen year, skipping anyone
- * who already has one (so re-running after adding a few new joiners never
+ * Generates one row for each employee the chosen payroll month pays - employed
+ * on some day of it, not inactive, those leaving inside it included - skipping
+ * anyone who already has one for the year (so re-running after adding a few new joiners never
  * disturbs rows that are already paid or mid-review).
  */
 lwfRouter.post(
@@ -232,15 +259,20 @@ lwfRouter.post(
 
     // A supervisor generates rows for their own team only.
     const team = manageScope(auth) === 'TEAM' ? await manageableTeamIds(auth) : null
+    // The same people payroll calculates for that month (listEmployeesForPeriod).
+    const period = await payrollPeriod(auth.organizationId, input.payrollYear, input.payrollMonth)
     const employees = await queryRows<{ id: string }>(
       pool,
       `SELECT id FROM employees
-        WHERE organization_id = $1 AND employment_status = 'ACTIVE'
+        WHERE organization_id = $1 AND employment_status <> 'INACTIVE'
+          AND joining_date <= $4 AND (exit_date IS NULL OR exit_date >= $3)
           AND ($2::uuid[] IS NULL OR id = ANY($2::uuid[]))`,
-      [auth.organizationId, team],
+      [auth.organizationId, team, period.start, period.end],
     )
     if (employees.length === 0) {
-      throw ApiError.businessRule('There are no active employees to generate Labour Welfare Fund rows for')
+      throw ApiError.businessRule(
+        `No one is employed in the payroll month ${input.payrollMonth}/${input.payrollYear} (${period.start} to ${period.end}) to generate Labour Welfare Fund rows for`,
+      )
     }
 
     const created = await withTransaction(async (tx) =>
@@ -304,6 +336,11 @@ lwfRouter.patch(
     const existing = await findLwf(id, auth.organizationId)
     if (!existing) throw ApiError.notFound('Labour Welfare Fund contribution')
     await assertCanManageEmployee(auth, existing.employee_id, manageScope(auth))
+    if (existing.deducted === false) {
+      throw ApiError.businessRule(
+        'Payroll did not deduct this contribution: the employee was not present on any day of that month, so nothing is due for them.',
+      )
+    }
 
     let proof: { key: string; contentType: string; filename: string } | null = null
     if (req.file) {

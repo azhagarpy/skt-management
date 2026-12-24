@@ -151,6 +151,15 @@ Each step depends on the ones above it.
   unticked (SKT's Special Allowance). A holiday **worked** is paid as a day worked, with
   every component, plus — on a holiday with *extra pay* on — one more day of holiday work
   pay, again without those components.
+  **New joiners** qualify for holiday pay only after **30 days present** since joining,
+  counted before the holiday: until then a holiday rested on is not paid, and one worked
+  is paid as a day worked without the holiday work pay. The Holiday report lists such
+  rows as *Not Eligible* ("under 30 days present"). Employees who joined before the
+  first attendance record in the system are taken as qualified.
+- **Labour Welfare Fund** — generated once a year for everyone that payroll month pays
+  (leavers in that month included), and deducted only from those **present at least one
+  day** of the month. One not present owes nothing: the LWF page shows the row as *Not
+  deducted* and leaves it out of the totals to remit.
 - **Bonuses** and **PL Wages** — paid separately from salary, never through payroll.
   An approved one is marked paid once it has actually been paid: the date, how it was
   paid (bank transfer, cash, cheque, UPI), a reference and a supporting document

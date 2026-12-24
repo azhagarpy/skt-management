@@ -55,6 +55,13 @@ export interface DayInput {
    */
   holidayForfeited?: boolean
   /**
+   * A holiday before the employee qualified for holiday pay: it falls before
+   * their 30th day present since joining (see holiday-qualification.ts). It is
+   * not paid when rested on, and working it earns the day's wage without the
+   * extra pay.
+   */
+  holidayNotQualified?: boolean
+  /**
    * A paid off: an extra weekly off a Supply employee earned with overtime, on a
    * date chosen for it. Unlike a weekly off it is paid, as a day worked is - every
    * component included.
@@ -124,7 +131,10 @@ export interface ExitTaxInput {
   periodTo: IsoDate
 }
 
-/** The employee's Labour Welfare Fund contribution due this month (see the lwf module). */
+/**
+ * The employee's Labour Welfare Fund contribution set for this month (see the
+ * lwf module). It is deducted only from someone present at least one day.
+ */
 export interface LwfInput {
   id: string
   amountMinor: Minor
@@ -358,6 +368,8 @@ export interface CalculatorOutput {
   netSalaryMinor: Minor
   /** What the P.Tax on exit came to, for the tax module to record. Null when none was due. */
   exitTax: { id: string; wageBaseMinor: Minor; amountMinor: Minor } | null
+  /** Whether the LWF set for this month was deducted, for the lwf module to record. Null when none was set. */
+  lwf: { id: string; deducted: boolean } | null
   /** Non-fatal conditions the reviewer should see before approving. */
   warnings: string[]
 }
@@ -513,6 +525,12 @@ export function summariseAttendance(days: DayInput[], policy: PolicyInput): Atte
         if (day.holidayForfeited) {
           // Absent either side: the holiday is an unpaid absence too.
           absentDays += 1
+          dayPaid = 0
+          break
+        }
+        if (day.holidayNotQualified) {
+          // Before the employee's 30th day present: not paid, and not counted
+          // among the holidays paid (the Salary Register reads holidayDays so).
           dayPaid = 0
           break
         }
@@ -888,13 +906,17 @@ export function holidayWorkAmountsMinor(
   }
 }
 
-/** A holiday that pays extra to whoever works it, worked in full or for half a day. */
+/**
+ * A holiday that pays extra to whoever works it, worked in full or for half a
+ * day, by an employee who has qualified for holiday pay.
+ */
 function isHolidayWorked(day: DayInput): boolean {
   return (
     day.isEmployed &&
     (day.status === 'PRESENT' || day.status === 'HALF_DAY_LEAVE') &&
     day.dayKind === 'HOLIDAY' &&
-    Boolean(day.holidayExtraPay)
+    Boolean(day.holidayExtraPay) &&
+    !day.holidayNotQualified
   )
 }
 
@@ -1499,7 +1521,9 @@ export function calculatePayrollItem(input: CalculatorInput): CalculatorOutput {
   // matching share is tracked in the lwf module alone, never deducted from
   // anyone's pay.
   // ------------------------------------------------------------------
-  if (input.lwf && input.lwf.amountMinor > 0) {
+  // Only from someone present at least one day of the month.
+  const lwfDeducted = input.lwf !== null && attendance.presentDays >= 1
+  if (input.lwf && lwfDeducted && input.lwf.amountMinor > 0) {
     statutoryDeductionsMinor += input.lwf.amountMinor
     components.push({
       code: 'LWF_EMPLOYEE',
@@ -1585,6 +1609,7 @@ export function calculatePayrollItem(input: CalculatorInput): CalculatorOutput {
     esiWageMinor,
     netSalaryMinor,
     exitTax,
+    lwf: input.lwf ? { id: input.lwf.id, deducted: lwfDeducted } : null,
     warnings,
   }
 }

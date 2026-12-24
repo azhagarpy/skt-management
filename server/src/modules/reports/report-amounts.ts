@@ -19,6 +19,7 @@ import {
   type DayInput,
 } from '../payroll/payroll.calculator.js'
 import { employeeDays, HOLIDAY_CONTEXT_DAYS, indexLeavePaid, toComponentInputs } from '../payroll/payroll.service.js'
+import { holidayQualifiedOn, isHolidayQualified } from '../payroll/holiday-qualification.js'
 import * as salaryRepository from '../salary/salary.repository.js'
 
 /**
@@ -185,11 +186,12 @@ function isRestedRow(row: ReportRow): boolean {
 /**
  * A holiday payroll pays as one rested on: the employee was employed, did not
  * work it (it is marked a holiday, or never marked on a day their calendar
- * keeps a holiday), and did not lose it to the sandwich rule.
+ * keeps a holiday), did not lose it to the sandwich rule, and had qualified for
+ * holiday pay (30 days present since joining).
  */
 export function isPaidRestedHoliday(day: DayInput): boolean {
   const rested = day.status === 'HOLIDAY' || (day.status === null && day.dayKind === 'HOLIDAY')
-  return day.isEmployed && rested && !day.holidayForfeited
+  return day.isEmployed && rested && !day.holidayForfeited && !day.holidayNotQualified
 }
 
 /**
@@ -203,6 +205,7 @@ async function paidRestedHolidays(
   calendar: CalendarContext,
   from: IsoDate,
   to: IsoDate,
+  qualifiedOn: Map<string, IsoDate | null>,
 ): Promise<Set<string>> {
   const paid = new Set<string>()
   if (rows.length === 0) return paid
@@ -235,6 +238,7 @@ async function paidRestedHolidays(
           location_id: (row.location_id as string | null) ?? null,
           joining_date: row.joining_date as IsoDate,
           exit_date: (row.exit_date as IsoDate | null) ?? null,
+          holiday_qualified_on: qualifiedOn.get(employeeId) ?? null,
         },
         attendanceByEmployee.get(employeeId) ?? new Map(),
         leavePaid.get(employeeId) ?? new Map(),
@@ -247,6 +251,9 @@ async function paidRestedHolidays(
   }
   return paid
 }
+
+/** Shown for a holiday that fell before the employee's 30th day present. */
+const NOT_QUALIFIED_LABEL = 'Under 30 days present'
 
 /** What an employee the holiday did not pay was marked that day. */
 const NOT_PAID_LABELS: Record<string, string> = { ABSENT: 'Absent', ON_LEAVE: 'On leave', WEEKLY_OFF: 'Weekly off' }
@@ -284,6 +291,9 @@ export function markEligibility(rows: ReportRow[], isEligible: (row: ReportRow) 
  *    Holiday Wages.
  *  - Not eligible: a rested holiday payroll does not pay (isPaidRestedHoliday)
  *    is listed with no amounts (markEligibility).
+ *  - Before the employee's 30th day present since joining
+ *    (holiday-qualification.ts): not eligible. Rested, it pays nothing; worked,
+ *    it pays the day's wage without the extra pay.
  */
 export async function addHolidayAmounts(organizationId: string, rows: ReportRow[]): Promise<ReportRow[]> {
   if (rows.length === 0) return rows
@@ -292,8 +302,13 @@ export async function addHolidayAmounts(organizationId: string, rows: ReportRow[
   const contextFrom = addDays(span.from, -HOLIDAY_CONTEXT_DAYS)
   const contextTo = addDays(span.to, HOLIDAY_CONTEXT_DAYS)
   const calendar = await buildCalendarContext(organizationId, contextFrom, contextTo)
-  const paidRested = await paidRestedHolidays(rows.filter(isRestedRow), calendar, contextFrom, contextTo)
-  const marked = markEligibility(rows, (row) => !isRestedRow(row) || paidRested.has(`${row.employee_id}|${row.holiday_date}`))
+  const qualifiedOn = await holidayQualifiedOn(organizationId, [...new Set(rows.map((row) => String(row.employee_id)))])
+  const qualified = (row: ReportRow): boolean =>
+    isHolidayQualified(row.holiday_date as IsoDate, qualifiedOn.get(String(row.employee_id)) ?? null)
+  const paidRested = await paidRestedHolidays(rows.filter(isRestedRow), calendar, contextFrom, contextTo, qualifiedOn)
+  // A worked holiday before qualifying still pays the day's wage, so it is
+  // priced below, then marked not eligible with no extra pay.
+  const marked = markEligibility(rows, (row) => !isRestedRow(row) || paidRested.has(`${row.employee_id}|${row.holiday_date}`)).map((row) => (row.eligible !== 1 && isRestedRow(row) && !qualified(row) ? { ...row, worked: NOT_QUALIFIED_LABEL } : row))
 
   const salaryFor = await loadPeriodSalaries(
     organizationId,
@@ -328,6 +343,17 @@ export async function addHolidayAmounts(organizationId: string, rows: ReportRow[
       locationId: (row.location_id as string | null) ?? null,
       employeeId: String(row.employee_id),
     })
+    if (!qualified(row)) {
+      return {
+        ...row,
+        eligible: 0,
+        not_eligible: 1,
+        worked: `${String(row.worked)} (${NOT_QUALIFIED_LABEL.toLowerCase()})`,
+        holiday_wage: toMajor(dayWageMinor),
+        extra_pay: 0,
+        total_amount: toMajor(dayWageMinor),
+      }
+    }
     const earnedExtraMinor = day.kind === 'HOLIDAY' && day.holidayExtraPay ? extraPayMinor : 0
 
     return {
@@ -381,7 +407,8 @@ export function registerHolidayFigures(input: RegisterHolidayInput): {
 } {
   let holidaysWorked = 0
   for (const day of input.days) {
-    if (!day.isEmployed || day.dayKind !== 'HOLIDAY') continue
+    // One worked before the employee's 30th day present earned no holiday pay.
+    if (!day.isEmployed || day.dayKind !== 'HOLIDAY' || day.holidayNotQualified) continue
     if (day.status === 'PRESENT') holidaysWorked += 1
     else if (day.status === 'HALF_DAY_LEAVE') holidaysWorked += 0.5
   }

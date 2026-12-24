@@ -1218,6 +1218,8 @@ export interface LwfContribution {
   totalAmount: number
   payrollYear: number
   payrollMonth: number
+  /** Whether payroll took the employee's share; null until that month is calculated. */
+  deducted: boolean | null
   status: 'PENDING' | 'PAID'
   paidOn: string | null
   referenceNumber: string | null
