@@ -72,6 +72,8 @@ interface ResignationRow {
   letter_storage_key: string | null
   letter_mime_type: string | null
   letter_file_name: string | null
+  /** The employee document the letter was uploaded as, when it started from Documents. */
+  document_id: string | null
   supervisor_id: string | null
   supervisor_name: string | null
   manager_id: string | null
@@ -266,6 +268,7 @@ function present(row: ResignationRow, events: EventRow[], auth: AuthContext) {
     reason: row.reason,
     hasLetter: row.letter_storage_key !== null,
     letterFileName: row.letter_file_name,
+    documentId: row.document_id,
     status: row.status,
     stage,
     supervisorName: row.supervisor_name,
@@ -545,18 +548,31 @@ export interface RecordResignationInput {
   reason?: string | null
 }
 
-/** Staff record a resignation letter; it goes to the first verifier. */
-export async function recordResignation(
+interface Letter {
+  key: string
+  mimeType: string
+  fileName: string
+}
+
+/**
+ * Who may start a resignation for this employee, and whether one can start:
+ * an administrator, or the employee's supervisor or manager with a team login;
+ * not for someone who has already left or has a letter in progress. Returns
+ * the verifiers the letter will go to.
+ */
+export async function assertCanStartResignation(
   auth: AuthContext,
-  input: RecordResignationInput,
-  file: Express.Multer.File | undefined,
-  context: AuditContext,
-) {
-  const scope = resolveScope(auth, { all: PERMISSIONS.EMPLOYEE_UPDATE, team: PERMISSIONS.EMPLOYEE_UPDATE_TEAM })
-  await assertCanManageEmployee(auth, input.employeeId, scope)
-  if (input.requestedLastDay && input.requestedLastDay < input.letterDate) {
-    throw ApiError.badRequest('The last working day cannot be before the date of the letter')
+  employeeId: string,
+  letterDate: IsoDate,
+  db: Queryable = pool,
+): Promise<{ supervisorId: string | null; managerId: string | null }> {
+  if (!auth.hasAny(PERMISSIONS.EMPLOYEE_UPDATE, PERMISSIONS.EMPLOYEE_UPDATE_TEAM)) {
+    throw ApiError.forbidden(
+      'Only an administrator, or the employee’s supervisor or manager, can record a resignation letter',
+    )
   }
+  const scope = resolveScope(auth, { all: PERMISSIONS.EMPLOYEE_UPDATE, team: PERMISSIONS.EMPLOYEE_UPDATE_TEAM })
+  await assertCanManageEmployee(auth, employeeId, scope, db)
 
   const employee = await queryOne<{
     id: string
@@ -566,20 +582,27 @@ export async function recordResignation(
     manager_id: string | null
     supervisor_manager_id: string | null
   }>(
-    pool,
+    db,
     `SELECT e.id, e.joining_date, e.employment_status::text AS employment_status,
             e.supervisor_id, e.manager_id, s.manager_id AS supervisor_manager_id
        FROM employees e LEFT JOIN employees s ON s.id = e.supervisor_id
       WHERE e.id = $1 AND e.organization_id = $2`,
-    [input.employeeId, auth.organizationId],
+    [employeeId, auth.organizationId],
   )
   if (!employee) throw ApiError.notFound('Employee')
   if (employee.employment_status === 'RESIGNED' || employee.employment_status === 'TERMINATED') {
     throw ApiError.businessRule('This employee has already left the organization')
   }
-  if (input.letterDate < employee.joining_date) {
+  if (letterDate < employee.joining_date) {
     throw ApiError.badRequest('The letter cannot be dated before the employee joined')
   }
+  const open = await queryOne<{ id: string }>(
+    db,
+    `SELECT id FROM resignations
+      WHERE employee_id = $1 AND status IN ('PENDING_SUPERVISOR', 'PENDING_MANAGER', 'PENDING_ADMIN')`,
+    [employeeId],
+  )
+  if (open) throw ApiError.conflict('This employee already has a resignation waiting for verification')
 
   // The verifiers: their supervisor, then their manager - their own, or else
   // the one their supervisor reports to. Never the employee themselves.
@@ -587,8 +610,86 @@ export async function recordResignation(
   const managerCandidate = employee.manager_id ?? employee.supervisor_manager_id
   const managerId =
     managerCandidate && managerCandidate !== employee.id && managerCandidate !== supervisorId ? managerCandidate : null
+  return { supervisorId, managerId }
+}
 
-  let letter: { key: string; mimeType: string; fileName: string } | null = null
+/** Writes the letter, its first event, and sends it to the first verifier. */
+async function createResignation(
+  tx: Queryable,
+  auth: AuthContext,
+  input: RecordResignationInput,
+  letter: Letter | null,
+  documentId: string | null,
+  context: AuditContext,
+): Promise<string> {
+  const { supervisorId, managerId } = await assertCanStartResignation(auth, input.employeeId, input.letterDate, tx)
+
+  const inserted = await queryOne<{ id: string }>(
+    tx,
+    `INSERT INTO resignations
+       (organization_id, employee_id, letter_date, requested_last_day, reason,
+        letter_storage_key, letter_mime_type, letter_file_name, document_id,
+        supervisor_id, manager_id, status, created_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'PENDING_SUPERVISOR', $12)
+     RETURNING id`,
+    [
+      auth.organizationId,
+      input.employeeId,
+      input.letterDate,
+      input.requestedLastDay ?? null,
+      input.reason ?? null,
+      letter?.key ?? null,
+      letter?.mimeType ?? null,
+      letter?.fileName ?? null,
+      documentId,
+      supervisorId,
+      managerId,
+      auth.userId,
+    ],
+  )
+  const id = (inserted as { id: string }).id
+  await addEvent(tx, id, {
+    action: 'RECORDED',
+    stage: null,
+    comment: input.reason ?? null,
+    actorUserId: auth.userId,
+    actorName: auth.fullName,
+  })
+
+  const row = (await findResignation(id, auth.organizationId, tx)) as ResignationRow
+  await advance(tx, row, 'RECORDED')
+
+  await recordAudit(
+    {
+      ...context,
+      action: 'RESIGNATION_RECORDED',
+      entityType: 'resignation',
+      entityId: id,
+      newValues: {
+        employeeId: input.employeeId,
+        letterDate: input.letterDate,
+        requestedLastDay: input.requestedLastDay ?? null,
+        documentId,
+      },
+    },
+    tx,
+  )
+  return id
+}
+
+/** Staff record a resignation letter from the dashboard; it goes to the first verifier. */
+export async function recordResignation(
+  auth: AuthContext,
+  input: RecordResignationInput,
+  file: Express.Multer.File | undefined,
+  context: AuditContext,
+) {
+  await assertCanStartResignation(auth, input.employeeId, input.letterDate)
+  if (input.requestedLastDay && input.requestedLastDay < input.letterDate) {
+    throw ApiError.badRequest('The last working day cannot be before the date of the letter')
+  }
+
+  let letter: Letter | null = null
   if (file) {
     const contentType = sniffContentType(file.buffer)
     if (!contentType) throw ApiError.upload('Only PDF, JPG and PNG files are accepted')
@@ -604,57 +705,7 @@ export async function recordResignation(
 
   try {
     return await withTransaction(async (tx) => {
-      const open = await queryOne<{ id: string }>(
-        tx,
-        `SELECT id FROM resignations
-          WHERE employee_id = $1 AND status IN ('PENDING_SUPERVISOR', 'PENDING_MANAGER', 'PENDING_ADMIN')`,
-        [input.employeeId],
-      )
-      if (open) throw ApiError.conflict('This employee already has a resignation waiting for verification')
-
-      const inserted = await queryOne<{ id: string }>(
-        tx,
-        `INSERT INTO resignations
-           (organization_id, employee_id, letter_date, requested_last_day, reason,
-            letter_storage_key, letter_mime_type, letter_file_name, supervisor_id, manager_id, status, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'PENDING_SUPERVISOR', $11)
-         RETURNING id`,
-        [
-          auth.organizationId,
-          input.employeeId,
-          input.letterDate,
-          input.requestedLastDay ?? null,
-          input.reason ?? null,
-          letter?.key ?? null,
-          letter?.mimeType ?? null,
-          letter?.fileName ?? null,
-          supervisorId,
-          managerId,
-          auth.userId,
-        ],
-      )
-      const id = (inserted as { id: string }).id
-      await addEvent(tx, id, {
-        action: 'RECORDED',
-        stage: null,
-        comment: input.reason ?? null,
-        actorUserId: auth.userId,
-        actorName: auth.fullName,
-      })
-
-      const row = (await findResignation(id, auth.organizationId, tx)) as ResignationRow
-      await advance(tx, row, 'RECORDED')
-
-      await recordAudit(
-        {
-          ...context,
-          action: 'RESIGNATION_RECORDED',
-          entityType: 'resignation',
-          entityId: id,
-          newValues: { employeeId: input.employeeId, letterDate: input.letterDate, requestedLastDay: input.requestedLastDay ?? null },
-        },
-        tx,
-      )
+      const id = await createResignation(tx, auth, input, letter, null, context)
       const fresh = (await findResignation(id, auth.organizationId, tx)) as ResignationRow
       return (await presentAll([fresh], auth, tx))[0]
     })
@@ -664,6 +715,68 @@ export async function recordResignation(
     }
     throw error
   }
+}
+
+/**
+ * A resignation letter uploaded as an employee document starts the
+ * resignation. The letter is the document's own file; it is dated the day it
+ * was uploaded, and the supervisor sets the notice and exit dates.
+ */
+export async function startResignationFromDocument(
+  auth: AuthContext,
+  employeeId: string,
+  document: { id: string; storageKey: string; mimeType: string; fileName: string; title: string },
+  context: AuditContext,
+  db: Queryable,
+): Promise<string> {
+  return createResignation(
+    db,
+    auth,
+    { employeeId, letterDate: todayIso(), reason: null },
+    { key: document.storageKey, mimeType: document.mimeType, fileName: document.fileName },
+    document.id,
+    context,
+  )
+}
+
+/**
+ * The letter's document takes the resignation's outcome: verified on
+ * approval, rejected (with the reason) on rejection or withdrawal.
+ */
+async function settleDocument(
+  tx: Queryable,
+  row: ResignationRow,
+  status: 'VERIFIED' | 'REJECTED',
+  userId: string,
+  reason: string | null,
+): Promise<void> {
+  if (!row.document_id) return
+  await tx.query(
+    `UPDATE employee_documents
+        SET verification_status = $2, verified_by = $3, verified_at = now(), rejection_reason = $4
+      WHERE id = $1`,
+    [row.document_id, status, userId, status === 'REJECTED' ? reason : null],
+  )
+}
+
+/** Whether a document is the letter of a resignation still in progress (it may not be removed then). */
+export async function documentHasOpenResignation(documentId: string, db: Queryable = pool): Promise<boolean> {
+  const row = await queryOne<{ id: string }>(
+    db,
+    `SELECT id FROM resignations
+      WHERE document_id = $1 AND status IN ('PENDING_SUPERVISOR', 'PENDING_MANAGER', 'PENDING_ADMIN')`,
+    [documentId],
+  )
+  return row !== null
+}
+
+/** A removed document takes its file with it; the resignation keeps its history but no longer has a letter to show. */
+export async function detachDocument(documentId: string, db: Queryable = pool): Promise<void> {
+  await db.query(
+    `UPDATE resignations SET letter_storage_key = NULL, letter_mime_type = NULL, letter_file_name = NULL
+      WHERE document_id = $1`,
+    [documentId],
+  )
 }
 
 function assertMyTurn(auth: AuthContext, row: ResignationRow): void {
@@ -763,6 +876,7 @@ export async function rejectResignation(auth: AuthContext, id: string, comment: 
 
     await addEvent(tx, id, { action: 'REJECTED', stage, comment, actorUserId: auth.userId, actorName: auth.fullName })
     await setStatus(tx, id, 'REJECTED')
+    await settleDocument(tx, row, 'REJECTED', auth.userId, comment)
     await recordAudit(
       { ...context, action: 'RESIGNATION_REJECTED', entityType: 'resignation', entityId: id, newValues: { stage, comment } },
       tx,
@@ -828,6 +942,7 @@ export async function approveResignation(
     if (locked.status !== 'PENDING_ADMIN') throw ApiError.conflict('This letter has already been decided or withdrawn')
     const changes = await applyDates(tx, locked, { noticeStartDate, exitDate })
     await setStatus(tx, id, 'APPROVED')
+    await settleDocument(tx, locked, 'VERIFIED', auth.userId, null)
     await addEvent(tx, id, {
       action: 'APPROVED',
       stage: 'ADMIN',
@@ -870,6 +985,7 @@ export async function withdrawResignation(auth: AuthContext, id: string, comment
     }
     await addEvent(tx, id, { action: 'WITHDRAWN', stage: null, comment, actorUserId: auth.userId, actorName: auth.fullName })
     await setStatus(tx, id, 'WITHDRAWN')
+    await settleDocument(tx, row, 'REJECTED', auth.userId, comment ? `Withdrawn: ${comment}` : 'Withdrawn')
     await recordAudit(
       { ...context, action: 'RESIGNATION_WITHDRAWN', entityType: 'resignation', entityId: id, newValues: { comment } },
       tx,

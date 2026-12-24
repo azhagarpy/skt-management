@@ -7,6 +7,7 @@ import { useAuth } from '../../app/providers/AuthProvider'
 import { useToast } from '../../app/providers/ToastProvider'
 import { Badge, Button, Card, Field, Input, Modal, Select, Spinner, StatusBadge } from '../../components/ui'
 import { DocumentUploader } from '../../components/forms/selectors'
+import ResignationsPanel from '../resignations/ResignationsPanel'
 import type { EmployeeDocument, IdentityProfile, SentForApproval } from '../../types/api'
 
 /**
@@ -19,6 +20,7 @@ import type { EmployeeDocument, IdentityProfile, SentForApproval } from '../../t
 const DOCUMENT_CATEGORIES: [string, string][] = [
   ['OTHER', 'Other'],
   ['RELIEVING_LETTER', 'Relieving letter'],
+  ['RESIGNATION_LETTER', 'Resignation letter'],
   ['PAN', 'PAN'],
   ['AADHAAR', 'Aadhaar'],
   ['BANK_PROOF', 'Bank proof'],
@@ -90,6 +92,9 @@ export function IdentitySection({ employeeId, editable }: { employeeId: string; 
 
   // A supervisor verifies their team's documents, never their own.
   const canVerify = can('document.verify') || (can('document.verify.team') && employeeId !== user?.employeeId)
+  // Uploading a resignation letter starts a resignation: staff only, never for themselves.
+  const canStartResignation =
+    (can('employee.update') || can('employee.update.team')) && employeeId !== user?.employeeId
 
   interface DetailRow {
     label: string
@@ -189,7 +194,12 @@ export function IdentitySection({ employeeId, editable }: { employeeId: string; 
       <Button variant="ghost" size="sm" icon={<Download size={14} />} onClick={() => downloadDocument(document)}>
         Download
       </Button>
-      {canVerify && document.verificationStatus !== 'VERIFIED' ? (
+      {document.category === 'RESIGNATION_LETTER' ? (
+        <span className="subtle" style={{ alignSelf: 'center', fontSize: '0.85rem' }}>
+          Verified through the resignation steps
+        </span>
+      ) : null}
+      {canVerify && document.category !== 'RESIGNATION_LETTER' && document.verificationStatus !== 'VERIFIED' ? (
         <Button
           variant="ghost"
           size="sm"
@@ -200,7 +210,7 @@ export function IdentitySection({ employeeId, editable }: { employeeId: string; 
           Verify
         </Button>
       ) : null}
-      {canVerify && document.verificationStatus !== 'REJECTED' ? (
+      {canVerify && document.category !== 'RESIGNATION_LETTER' && document.verificationStatus !== 'REJECTED' ? (
         <Button
           variant="ghost"
           size="sm"
@@ -219,6 +229,7 @@ export function IdentitySection({ employeeId, editable }: { employeeId: string; 
 
   return (
     <div className="stack">
+      <ResignationsPanel employeeId={employeeId} />
       <Card
         title="Relieving letter"
         description="Required from every employee. A No Objection Certificate or Experience Certificate is issued only once it is uploaded and verified."
@@ -328,16 +339,34 @@ export function IdentitySection({ employeeId, editable }: { employeeId: string; 
       <Card title="Documents" description="PDF, JPG or PNG up to 10 MB. Files are served only to people who may see them.">
         {editable ? (
           <div className="stack" style={{ marginBottom: '1rem' }}>
-            <Field label="Category" htmlFor="document-category">
+            <Field
+              label="Category"
+              htmlFor="document-category"
+              hint={
+                uploadCategory === 'RESIGNATION_LETTER'
+                  ? 'Uploading starts the resignation: the supervisor sets the notice and exit dates and verifies it, then the manager, then an admin approves.'
+                  : undefined
+              }
+            >
               <Select id="document-category" value={uploadCategory} onChange={(event) => setUploadCategory(event.target.value)}>
-                {DOCUMENT_CATEGORIES.map(([value, label]) => (
+                {DOCUMENT_CATEGORIES.filter(([value]) => value !== 'RESIGNATION_LETTER' || canStartResignation).map(([value, label]) => (
                   <option key={value} value={value}>
                     {label}
                   </option>
                 ))}
               </Select>
             </Field>
-            <DocumentUploader employeeId={employeeId} category={uploadCategory} onUploaded={() => void invalidate()} />
+            <DocumentUploader
+              employeeId={employeeId}
+              category={uploadCategory}
+              onUploaded={() => {
+                void invalidate()
+                if (uploadCategory === 'RESIGNATION_LETTER') {
+                  void queryClient.invalidateQueries({ queryKey: ['resignations'] })
+                  toast.success('Resignation started', 'It is now with the supervisor to set the dates and verify.')
+                }
+              }}
+            />
           </div>
         ) : null}
 

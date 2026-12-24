@@ -1424,6 +1424,8 @@ export interface Resignation {
   reason: string | null
   hasLetter: boolean
   letterFileName: string | null
+  /** The employee document the letter was uploaded as, when it started from Documents. */
+  documentId: string | null
   status: ResignationStatus
   stage: ResignationStage | null
   supervisorName: string | null

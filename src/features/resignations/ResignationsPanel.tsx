@@ -43,16 +43,21 @@ const DATE_LABEL: Record<string, string> = { noticeStartDate: 'Notice start', ex
 
 type Action = 'verify' | 'reject' | 'approve' | 'withdraw' | 'dates'
 
-export default function ResignationsPanel() {
+/**
+ * With `employeeId`, the panel shows only that employee's letters (on their
+ * profile) and stays hidden until there is one; the dashboard shows them all.
+ */
+export default function ResignationsPanel({ employeeId }: { employeeId?: string } = {}) {
   const { can } = useAuth()
-  const canRecord = can('employee.update') || can('employee.update.team')
+  const scoped = Boolean(employeeId)
+  const canRecord = !scoped && (can('employee.update') || can('employee.update.team'))
   const [filter, setFilter] = useState<'open' | 'all'>('all')
   const [recording, setRecording] = useState(false)
   const [acting, setActing] = useState<{ action: Action; resignation: Resignation } | null>(null)
 
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['resignations', 'dashboard', filter],
-    queryFn: () => get<Resignation[]>('/resignations', { status: filter, limit: 50 }),
+    queryKey: ['resignations', employeeId ?? 'dashboard', filter],
+    queryFn: () => get<Resignation[]>('/resignations', { status: filter, limit: 50, employeeId }),
   })
 
   const items = data ?? []
@@ -70,9 +75,11 @@ export default function ResignationsPanel() {
         </span>
       }
       description={
-        canRecord
-          ? 'Letters are verified by the supervisor, then the manager, then approved by an admin.'
-          : 'Where your resignation stands.'
+        scoped
+          ? 'Verified by the supervisor, then the manager, then approved by an admin.'
+          : canRecord
+            ? 'Letters are verified by the supervisor, then the manager, then approved by an admin. Uploading a resignation letter under an employee’s documents also starts one.'
+            : 'Where your resignation stands.'
       }
       actions={
         <div className="row" style={{ gap: '0.5rem', alignItems: 'center' }}>

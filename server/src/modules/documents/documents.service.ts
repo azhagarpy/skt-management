@@ -9,6 +9,13 @@ import { assertCanManageEmployee, assertEmployeeInScope, resolveScope } from '..
 import { routeSectionChange, type EmployeeChangeRequestSummary } from '../employees/employee-change-requests.js'
 import type { SectionValues } from '../employees/employee-sections.js'
 import { notifyUserForEmployee } from '../notifications/notifications.service.js'
+import {
+  assertCanStartResignation,
+  detachDocument,
+  documentHasOpenResignation,
+  startResignationFromDocument,
+} from '../resignations/resignations.service.js'
+import { todayIso } from '../../utils/dates.js'
 import type { AuthContext } from '../../types/express.js'
 import * as repository from './documents.repository.js'
 import { storage } from './storage.service.js'
@@ -199,6 +206,11 @@ export async function uploadDocument(
 
   if (file.buffer.length === 0) throw ApiError.upload('The uploaded file is empty')
 
+  // A resignation letter starts the resignation, so it is held to the same
+  // rules as recording one - checked before the file is stored.
+  const isResignation = input.category === 'RESIGNATION_LETTER'
+  if (isResignation) await assertCanStartResignation(auth, employeeId, todayIso())
+
   // The client-declared MIME type is ignored; the real type is sniffed here
   // (plan section 52: "Do not trust the MIME type supplied by the client").
   const contentType = sniffContentType(file.buffer)
@@ -216,7 +228,7 @@ export async function uploadDocument(
   await storage.put(storageKey, file.buffer, contentType)
 
   try {
-    const row = await repository.insertDocument({
+    const values = {
       organization_id: auth.organizationId,
       employee_id: employeeId,
       category: input.category,
@@ -227,7 +239,27 @@ export async function uploadDocument(
       file_size_bytes: file.buffer.length,
       checksum_sha256: sha256(file.buffer),
       uploaded_by: auth.userId,
-    })
+    }
+    // The document and the resignation it starts are written together, or not at all.
+    const row = isResignation
+      ? await withTransaction(async (tx) => {
+          const inserted = await repository.insertDocument(values, tx)
+          await startResignationFromDocument(
+            auth,
+            employeeId,
+            {
+              id: inserted.id,
+              storageKey,
+              mimeType: contentType,
+              fileName: values.original_filename,
+              title: input.title,
+            },
+            context,
+            tx,
+          )
+          return inserted
+        })
+      : await repository.insertDocument(values)
 
     await recordAudit({
       ...context,
@@ -274,6 +306,11 @@ export async function verifyDocument(
   await assertCanVerify(auth, employeeId)
   const existing = await repository.findDocument(documentId, auth.organizationId)
   if (!existing || existing.employee_id !== employeeId) throw ApiError.notFound('Document')
+  if (existing.category === 'RESIGNATION_LETTER') {
+    throw ApiError.businessRule(
+      'A resignation letter is verified through its resignation on the dashboard: the supervisor, then the manager, then an admin.',
+    )
+  }
 
   const updated = await repository.setDocumentVerification(
     documentId,
@@ -315,7 +352,11 @@ export async function deleteDocument(
 ) {
   const existing = await repository.findDocument(documentId, auth.organizationId)
   if (!existing || existing.employee_id !== employeeId) throw ApiError.notFound('Document')
+  if (existing.category === 'RESIGNATION_LETTER' && (await documentHasOpenResignation(documentId))) {
+    throw ApiError.businessRule('This letter’s resignation is still in progress. Withdraw the resignation first.')
+  }
 
+  await detachDocument(documentId)
   await repository.deleteDocument(documentId, auth.organizationId)
   // Best effort: the metadata is the record of truth, a stranded object is harmless.
   await storage.delete(existing.storage_key).catch(() => undefined)
